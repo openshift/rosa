@@ -49,6 +49,7 @@ Target location: `pkg/` (stable, exported). Each entry shows **target name** wit
 | `pkg/properties` | Clean | OCM cluster property key constants (`rosa_cli_version`, `fake_cluster`, etc.). |
 | `pkg/version` | Needs split | Version retrieval from mirror.openshift.com, comparison logic, cache-backed version list. Reusable API for TUIs, automation, and other non-CLI consumers. Cobra-accepting functions (`ShouldRunCheck`) and `output.HasFlag()` checks move to `internal/cli/`. |
 | `pkg/errors` | Clean | Shared `ValidationError` type (`Field`, `Message`, `Err`) distinguishing invalid input from operational failures across `Request.Validate()`-based workflows. No dependencies of its own; imported under the `rosaerrors` alias since it shares its name with the standard library `errors` package. |
+| `pkg/status` | Clean | Shared `Observer` contract and `ProgressEvent`/`Warning` event types workflows use to report non-blocking, in-flight information without printing. See `guidelines/progress-warning-contracts.md`. No dependencies of its own. |
 
 ## Private Core Implementation
 

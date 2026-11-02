@@ -34,6 +34,7 @@ import (
 	"github.com/openshift/rosa/pkg/log"
 	iamServiceAccountOpts "github.com/openshift/rosa/pkg/options/iamserviceaccount"
 	"github.com/openshift/rosa/pkg/output"
+	"github.com/openshift/rosa/pkg/reporter"
 	"github.com/openshift/rosa/pkg/rosa"
 )
 
@@ -186,8 +187,9 @@ func CreateIamServiceAccountRunner(
 			roleReporter = discardReporter{}
 		}
 		adapter := rolebridge.New(r.AWSClient, roleReporter)
+		observer := reporter.NewObserver(roleReporter)
 		service := &iamserviceaccount.Service{}
-		result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+		result, err := service.CreateIAMServiceAccount(ctx, adapter, observer, req)
 		if err != nil {
 			return err
 		}

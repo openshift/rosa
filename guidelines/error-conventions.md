@@ -327,6 +327,10 @@ r.Reporter.Debugf("Trust policy attached for OIDC provider '%s'", req.OIDCProvid
 The core layer must not call reporter methods. If the core layer needs to
 surface recoverable warnings, return them as structured data in the Result
 type (see [workflow-conventions.md](workflow-conventions.md#what-a-result-contains)).
+For progress or a non-blocking warning the core layer needs to report while
+it is still running, not only once it returns, see
+[progress-warning-contracts.md](progress-warning-contracts.md)'s
+`status.Observer` contract.
 
 `reporter.Debugf` is still for the CLI layer and still prints to the
 terminal under `--debug`, the same as `Infof`/`Warnf`/`Errorf`, just gated by
