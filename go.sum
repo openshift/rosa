@@ -201,8 +201,8 @@ github.com/openshift-online/ocm-api-model/clientapi v0.0.475 h1:TLkUyoE/zBjZaHsu
 github.com/openshift-online/ocm-api-model/clientapi v0.0.475/go.mod h1:fZwy5HY2URG9nrExvQeXrDU/08TGqZ16f8oymVEN5lo=
 github.com/openshift-online/ocm-api-model/model v0.0.474 h1:y3QwG48nG9dgtu+Q6iu61zkCYfAIKc1kH5VZsoLogv4=
 github.com/openshift-online/ocm-api-model/model v0.0.474/go.mod h1:PQIoq6P8Vlb7goOdRMLK8nJY+B7HH0RTqYAa4kyidTE=
-github.com/openshift-online/ocm-common v0.0.50 h1:V+oRL2l8UOaqjwuXeUQjrMsPhJ5JikiZYzVGr8yIx9c=
-github.com/openshift-online/ocm-common v0.0.50/go.mod h1:sdSNMARRH+h6ba104lvHebXZRliIjUvXJzfvsIOkbTE=
+github.com/openshift-online/ocm-common v0.0.51 h1:7nORwi7hv/Tg/Zl9tsLaPdKOhCD3CWh48iw6rzwFzx4=
+github.com/openshift-online/ocm-common v0.0.51/go.mod h1:sdSNMARRH+h6ba104lvHebXZRliIjUvXJzfvsIOkbTE=
 github.com/openshift-online/ocm-sdk-go v0.1.522 h1:rda7rhip/wNfV+Yd2rdNgifnTxWrCAaRmsoFNym9+hY=
 github.com/openshift-online/ocm-sdk-go v0.1.522/go.mod h1:t0oPzgJua6wKNIplc68+9L29KvIKp+USutZpJMWkaYo=
 github.com/pkg/errors v0.8.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
