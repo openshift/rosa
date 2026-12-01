@@ -101,4 +101,13 @@ var _ = Describe("runSeaplaneCreateOperatorRoles validation", func() {
 		Expect(exited).To(BeTrue())
 		Expect(exitCode).To(Equal(1))
 	})
+
+	It("rejects an invalid permissions boundary ARN", func() {
+		args.prefix = "test-prefix"
+		args.oidcConfigId = "test-oidc-config-id"
+		args.permissionsBoundary = "not-an-arn"
+		runSeaplaneCreateOperatorRoles(rosa.NewRuntime())
+		Expect(exited).To(BeTrue())
+		Expect(exitCode).To(Equal(1))
+	})
 })
