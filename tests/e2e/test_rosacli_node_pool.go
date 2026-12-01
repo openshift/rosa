@@ -658,36 +658,17 @@ var _ = Describe("Edit nodepool",
 				versionList, err := versionService.ListAndReflectVersions(clusterChannelGroup, true)
 				Expect(err).ToNot(HaveOccurred())
 
-				clusterSemVer := semver.MustParse(clusterVersion)
-				lVersion := clusterVersion
-				var upgradeVersion string
-				for {
-					lowerVersion, err := versionList.FindNearestBackwardOptionalVersion(lVersion, 1, false)
-					Expect(err).ToNot(HaveOccurred())
-					if lowerVersion == nil {
-						log.Logger.Warnf("No version lower than %s is available for node pools on this cluster", lVersion)
-						break
-					}
-					lVersion = lowerVersion.Version
-					if lowerVersion.AvailableUpgrades != "" {
-						upgrades := helper.ParseCommaSeparatedStrings(lowerVersion.AvailableUpgrades)
-
-						// We need to find the biggest upgradeVersion which is lower or equal to clusterVersion
-						for i := len(upgrades) - 1; i < 0; i-- {
-							upgradeVersion = upgrades[i]
-							upSemVer := semver.MustParse(upgradeVersion)
-							if upSemVer.LessThan(clusterSemVer) || upSemVer.Equal(clusterSemVer) {
-								break
-							}
-						}
-						break
-					}
-					log.Logger.Debugf("The lower version %s has no available upgrades continue to find next one\n", lVersion)
+				// Pick a node pool source version below the cluster version whose highest
+				// advertised upgrade target is still at or below the cluster version, so the
+				// scheduled upgrade never targets a version the cluster does not run yet.
+				lowerVersion, upgradeVersion, err := versionList.FindNearestBackwardUpgradePair(clusterVersion)
+				Expect(err).ToNot(HaveOccurred())
+				if lowerVersion == nil {
+					Skip(fmt.Sprintf(
+						"No node pool version below %s in channel group %s advertises an upgrade "+
+							"target at or below %s", clusterVersion, clusterChannelGroup, clusterVersion))
 				}
-				if upgradeVersion == "" {
-					log.Logger.Warn("Cannot find a version with available upgrades")
-					return
-				}
+				lVersion := lowerVersion.Version
 
 				log.Logger.Infof("Using previous version %s", lVersion)
 				log.Logger.Infof("Final upgrade version should be %s", upgradeVersion)

@@ -219,3 +219,267 @@ var _ = Describe("FindBaseAndNearestBackwardMinorVersion", func() {
 		Expect(backward.Version).To(Equal("4.21.5"))
 	})
 })
+
+var _ = Describe("FindNearestBackwardUpgradePair", func() {
+	It("picks the highest advertised target that is not above the cluster version", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.5", AvailableUpgrades: "4.22.6, 4.22.7, 4.22.8"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.5"))
+		Expect(target).To(Equal("4.22.8"))
+	})
+
+	It("accepts a target equal to the cluster version", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.7", AvailableUpgrades: "4.22.8"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.7"))
+		Expect(target).To(Equal("4.22.8"))
+	})
+
+	// The previous in-spec loop iterated backwards from the last entry and never
+	// reached index 0, so an eligible target in the first position was missed.
+	It("finds an eligible target held at index zero of the advertised list", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.5", AvailableUpgrades: "4.22.6"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.5"))
+		Expect(target).To(Equal("4.22.6"))
+	})
+
+	It("does not assume the advertised upgrades are sorted", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.3", AvailableUpgrades: "4.22.7, 4.22.4, 4.22.6"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.3"))
+		Expect(target).To(Equal("4.22.7"))
+	})
+
+	It("ignores advertised targets above the cluster version", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.4", AvailableUpgrades: "4.22.9, 4.22.5, 4.22.10"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.6")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.4"))
+		Expect(target).To(Equal("4.22.5"))
+	})
+
+	// An advertised entry at or below the source is a downgrade, never a valid
+	// node pool upgrade, so it must not be selected.
+	It("ignores advertised targets that are not newer than the source", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.5", AvailableUpgrades: "4.22.9, 4.22.4, 4.22.5, 4.22.10"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.6")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+
+	It("walks past a source whose only in-range target is a downgrade", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.7", AvailableUpgrades: "4.22.2"},
+				{Version: "4.22.6", AvailableUpgrades: "4.22.8"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.6"))
+		Expect(target).To(Equal("4.22.8"))
+	})
+
+	It("falls back to the next lower version when the nearest one advertises nothing usable", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.7", AvailableUpgrades: ""},
+				{Version: "4.22.6", AvailableUpgrades: "4.22.9"},
+				{Version: "4.22.5", AvailableUpgrades: "4.22.8"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source.Version).To(Equal("4.22.5"))
+		Expect(target).To(Equal("4.22.8"))
+	})
+
+	It("returns no pair when no version below the cluster version exists", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8", AvailableUpgrades: "4.22.9"},
+				{Version: "4.22.9"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+
+	It("returns no pair when every lower version advertises nothing usable", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.7", AvailableUpgrades: ""},
+				{Version: "4.22.6", AvailableUpgrades: "4.22.9, 4.22.10"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+
+	It("stays within the cluster major version", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "5.0.0"},
+				{Version: "4.22.8", AvailableUpgrades: "4.22.9"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("5.0.0")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+
+	It("propagates ErrInvalidSemVer when the cluster version is malformed", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.5", AvailableUpgrades: "4.22.8"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("not-a-version")
+
+		Expect(err).To(MatchError(semver.ErrInvalidSemVer))
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+
+	It("propagates ErrInvalidSemVer when a listed version is malformed", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "not-a-version", AvailableUpgrades: "4.22.8"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).To(MatchError(semver.ErrInvalidSemVer))
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+
+	It("propagates ErrInvalidSemVer when an advertised upgrade is malformed", func() {
+		vl := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "4.22.8"},
+				{Version: "4.22.5", AvailableUpgrades: "not-a-version"},
+			},
+		}
+
+		source, target, err := vl.FindNearestBackwardUpgradePair("4.22.8")
+
+		Expect(err).To(MatchError(semver.ErrInvalidSemVer))
+		Expect(source).To(BeNil())
+		Expect(target).To(BeEmpty())
+	})
+})
+
+var _ = Describe("HighestAvailableUpgradeInRange", func() {
+	floor := semver.MustParse("4.22.3")
+	ceiling := semver.MustParse("4.22.8")
+
+	It("returns an empty string for an empty list", func() {
+		highest, err := HighestAvailableUpgradeInRange("", floor, ceiling)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(highest).To(BeEmpty())
+	})
+
+	It("returns an empty string when every entry is above the ceiling", func() {
+		highest, err := HighestAvailableUpgradeInRange("4.22.9, 4.22.10", floor, ceiling)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(highest).To(BeEmpty())
+	})
+
+	It("returns an empty string when every entry is at or below the floor", func() {
+		highest, err := HighestAvailableUpgradeInRange("4.22.1, 4.22.3", floor, ceiling)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(highest).To(BeEmpty())
+	})
+
+	It("returns the highest in-range entry regardless of order", func() {
+		highest, err := HighestAvailableUpgradeInRange("4.22.8, 4.22.4, 4.22.9, 4.22.6", floor, ceiling)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(highest).To(Equal("4.22.8"))
+	})
+
+	It("treats the ceiling as inclusive and the floor as exclusive", func() {
+		highest, err := HighestAvailableUpgradeInRange("4.22.3, 4.22.8", floor, ceiling)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(highest).To(Equal("4.22.8"))
+	})
+
+	It("propagates ErrInvalidSemVer for a malformed entry", func() {
+		highest, err := HighestAvailableUpgradeInRange("4.22.4, not-a-version", floor, ceiling)
+
+		Expect(err).To(MatchError(semver.ErrInvalidSemVer))
+		Expect(highest).To(BeEmpty())
+	})
+})

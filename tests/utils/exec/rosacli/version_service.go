@@ -225,6 +225,95 @@ func (vl *OpenShiftVersionTableList) FindNearestBackwardOptionalVersion(
 
 }
 
+// HighestAvailableUpgradeInRange returns the highest version in a
+// comma-separated available-upgrades list that is an upgrade over `floor` and
+// not higher than `ceiling`, that is `floor` < entry <= `ceiling`.
+//
+// `floor` is exclusive so the result is always strictly newer than the version
+// advertising it: scheduling a node pool "upgrade" to the same or an older
+// version is not a valid upgrade. `ceiling` is inclusive so a target equal to
+// the cluster version stays eligible.
+//
+// The input order is not trusted, so every entry is compared instead of
+// assuming the advertised list is sorted. It returns an empty string when the
+// list is empty or no entry falls in the range, and an error when an entry is
+// not valid semver.
+func HighestAvailableUpgradeInRange(availableUpgrades string, floor, ceiling *semver.Version) (string, error) {
+	var highest string
+	var highestSemVer *semver.Version
+	for _, availableUpgrade := range helper.ParseCommaSeparatedStrings(availableUpgrades) {
+		upgradeSemVer, err := semver.NewVersion(availableUpgrade)
+		if err != nil {
+			return "", err
+		}
+		if upgradeSemVer.GreaterThan(ceiling) || !upgradeSemVer.GreaterThan(floor) {
+			continue
+		}
+		if highestSemVer == nil || upgradeSemVer.GreaterThan(highestSemVer) {
+			highest = availableUpgrade
+			highestSemVer = upgradeSemVer
+		}
+	}
+	return highest, nil
+}
+
+// FindNearestBackwardUpgradePair finds a usable upgrade pair for a cluster
+// running `ceilingVersion`: a `source` version from this list that is lower
+// than `ceilingVersion`, together with the highest `target` that `source`
+// advertises in AvailableUpgrades, that is newer than `source`, and that is
+// not higher than `ceilingVersion`. A target equal to `ceilingVersion` is
+// eligible; a target equal to or older than `source` is not, because that is
+// not an upgrade.
+//
+// The search walks backward one optional (z-stream) version at a time from
+// `ceilingVersion` using FindNearestBackwardOptionalVersion, which keeps the
+// same major version, so it never crosses a major boundary. Sources that
+// advertise no eligible target are skipped and the walk continues to the next
+// lower version until the list is exhausted.
+//
+// Callers are expected to pre-filter the list to the versions their cluster
+// accepts (for example `rosa list versions --hosted-cp` for node pools).
+//
+// It returns (nil, "", nil) when the list offers no such pair, so callers can
+// skip rather than fail. Lookup and semver parse errors are returned instead.
+func (vl *OpenShiftVersionTableList) FindNearestBackwardUpgradePair(ceilingVersion string) (
+	source *OpenShiftVersionTableOutput, target string, err error) {
+	ceilingSemVer, err := semver.NewVersion(ceilingVersion)
+	if err != nil {
+		return nil, "", err
+	}
+
+	currentVersion := ceilingVersion
+	for {
+		lowerVersion, findErr := vl.FindNearestBackwardOptionalVersion(currentVersion, 1, false)
+		if findErr != nil {
+			return nil, "", findErr
+		}
+		if lowerVersion == nil {
+			log.Logger.Debugf("No version lower than %s is available in the list", currentVersion)
+			return nil, "", nil
+		}
+		currentVersion = lowerVersion.Version
+
+		sourceSemVer, parseErr := semver.NewVersion(lowerVersion.Version)
+		if parseErr != nil {
+			return nil, "", parseErr
+		}
+		target, err = HighestAvailableUpgradeInRange(lowerVersion.AvailableUpgrades, sourceSemVer, ceilingSemVer)
+		if err != nil {
+			return nil, "", err
+		}
+		if target != "" {
+			log.Logger.Debugf("Got the upgrade pair %s -> %s, not higher than %s",
+				lowerVersion.Version, target, ceilingVersion)
+			return lowerVersion, target, nil
+		}
+		log.Logger.Debugf(
+			"The lower version %s has no available upgrade at or below %s, continue to find next one",
+			lowerVersion.Version, ceilingVersion)
+	}
+}
+
 // Sort sort the version list from lower to higher (or reverse)
 func (vl *OpenShiftVersionTableList) Sort(reverse bool) (nvl *OpenShiftVersionTableList, err error) {
 	versionListIndexMap := make(map[string]*OpenShiftVersionTableOutput)
