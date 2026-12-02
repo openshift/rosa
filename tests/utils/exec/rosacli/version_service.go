@@ -267,12 +267,16 @@ func HighestAvailableUpgradeInRange(availableUpgrades string, floor, ceiling *se
 //
 // The search walks backward one optional (z-stream) version at a time from
 // `ceilingVersion` using FindNearestBackwardOptionalVersion, which keeps the
-// same major version, so it never crosses a major boundary. Sources that
-// advertise no eligible target are skipped and the walk continues to the next
-// lower version until the list is exhausted.
+// same major version but does cross minor boundaries downward, so the walk is
+// only bounded by the entries present in the list. Sources that advertise no
+// eligible target are skipped and the walk continues to the next lower version
+// until the list is exhausted.
 //
-// Callers are expected to pre-filter the list to the versions their cluster
-// accepts (for example `rosa list versions --hosted-cp` for node pools).
+// Callers are therefore expected to pre-filter the list to the versions their
+// cluster accepts, both by product (for example `rosa list versions
+// --hosted-cp` for node pools) and by the lowest version the cluster tolerates
+// (see FilterVersionsEqualOrHigherThan). Without that floor the walk can reach
+// a source the cluster rejects even though the pair itself looks valid.
 //
 // It returns (nil, "", nil) when the list offers no such pair, so callers can
 // skip rather than fail. Lookup and semver parse errors are returned instead.
@@ -390,6 +394,38 @@ func (vl *OpenShiftVersionTableList) FilterVersionsLowerThan(
 	}
 
 	return
+}
+
+// FilterVersionsEqualOrHigherThan is the counterpart of FilterVersionsLowerThan:
+// it keeps the entries that are at or above `version` and returns them as a new
+// `OpenShiftVersionTableList`.
+//
+// It is meant for applying a cluster's lowest acceptable version as a floor
+// before searching the list, for example the minimum node pool version a hosted
+// control plane accepts, so a search cannot settle on a version the cluster
+// would reject. It returns an error when `version` or any listed version is not
+// valid semver.
+func (vl *OpenShiftVersionTableList) FilterVersionsEqualOrHigherThan(
+	version string) (*OpenShiftVersionTableList, error) {
+	givenSemVer, err := semver.NewVersion(version)
+	if err != nil {
+		return nil, err
+	}
+
+	var filteredVersions []*OpenShiftVersionTableOutput
+	for _, listedVersion := range vl.OpenShiftVersions {
+		listedSemVer, parseErr := semver.NewVersion(listedVersion.Version)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if !listedSemVer.LessThan(givenSemVer) {
+			filteredVersions = append(filteredVersions, listedVersion)
+		}
+	}
+
+	return &OpenShiftVersionTableList{
+		OpenShiftVersions: filteredVersions,
+	}, nil
 }
 
 func (vl *OpenShiftVersionTableList) DefaultVersion() (defaultVersion *OpenShiftVersionTableOutput) {

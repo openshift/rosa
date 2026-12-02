@@ -435,7 +435,129 @@ var _ = Describe("FindNearestBackwardUpgradePair", func() {
 		Expect(source).To(BeNil())
 		Expect(target).To(BeEmpty())
 	})
+
+	// The backward walk crosses minor boundaries, so on its own it can reach a
+	// source the cluster would reject. Node pool creation refuses a version more
+	// than two minor versions below the control plane, which is why the spec
+	// applies that floor with FilterVersionsEqualOrHigherThan first.
+	Context("with sources outside the node pool minor-version skew", func() {
+		// 4.19.9 -> 4.20.1 satisfies both bounds of the pair search, but a 4.22.8
+		// cluster rejects a 4.19.9 node pool.
+		skewedList := func() *OpenShiftVersionTableList {
+			return &OpenShiftVersionTableList{
+				OpenShiftVersions: []*OpenShiftVersionTableOutput{
+					{Version: "4.22.8"},
+					{Version: "4.22.7"},
+					{Version: "4.21.4"},
+					{Version: "4.20.3"},
+					{Version: "4.19.9", AvailableUpgrades: "4.20.1"},
+				},
+			}
+		}
+
+		It("reaches an out-of-skew source when the list is not filtered", func() {
+			source, target, err := skewedList().FindNearestBackwardUpgradePair("4.22.8")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(source).ToNot(BeNil())
+			Expect(source.Version).To(Equal("4.19.9"))
+			Expect(target).To(Equal("4.20.1"))
+		})
+
+		It("reports no pair once the cluster's minimum node pool version is applied", func() {
+			compatible, err := skewedList().FilterVersionsEqualOrHigherThan("4.20.0")
+			Expect(err).ToNot(HaveOccurred())
+
+			source, target, err := compatible.FindNearestBackwardUpgradePair("4.22.8")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(source).To(BeNil())
+			Expect(target).To(BeEmpty())
+		})
+
+		It("keeps a nearer compatible source eligible", func() {
+			vl := skewedList()
+			vl.OpenShiftVersions[2].AvailableUpgrades = "4.22.8, 4.23.0"
+
+			compatible, err := vl.FilterVersionsEqualOrHigherThan("4.20.0")
+			Expect(err).ToNot(HaveOccurred())
+
+			source, target, err := compatible.FindNearestBackwardUpgradePair("4.22.8")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(source).ToNot(BeNil())
+			Expect(source.Version).To(Equal("4.21.4"))
+			Expect(target).To(Equal("4.22.8"))
+		})
+	})
 })
+
+var _ = Describe("FilterVersionsEqualOrHigherThan", func() {
+	vl := &OpenShiftVersionTableList{
+		OpenShiftVersions: []*OpenShiftVersionTableOutput{
+			{Version: "4.22.8"},
+			{Version: "4.21.4"},
+			{Version: "4.20.0"},
+			{Version: "4.19.9"},
+		},
+	}
+
+	It("keeps the entries at or above the given version", func() {
+		filtered, err := vl.FilterVersionsEqualOrHigherThan("4.20.0")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(versionStrings(filtered)).To(Equal([]string{"4.22.8", "4.21.4", "4.20.0"}))
+	})
+
+	It("keeps every entry when the floor is below the whole list", func() {
+		filtered, err := vl.FilterVersionsEqualOrHigherThan("4.10.0")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(versionStrings(filtered)).To(Equal([]string{"4.22.8", "4.21.4", "4.20.0", "4.19.9"}))
+	})
+
+	It("returns an empty list when the floor is above the whole list", func() {
+		filtered, err := vl.FilterVersionsEqualOrHigherThan("5.0.0")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(filtered.Len()).To(Equal(0))
+	})
+
+	It("leaves the receiver untouched", func() {
+		_, err := vl.FilterVersionsEqualOrHigherThan("5.0.0")
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(vl.Len()).To(Equal(4))
+	})
+
+	It("propagates ErrInvalidSemVer for a malformed floor", func() {
+		filtered, err := vl.FilterVersionsEqualOrHigherThan("not-a-version")
+
+		Expect(err).To(MatchError(semver.ErrInvalidSemVer))
+		Expect(filtered).To(BeNil())
+	})
+
+	It("propagates ErrInvalidSemVer for a malformed listed version", func() {
+		malformed := &OpenShiftVersionTableList{
+			OpenShiftVersions: []*OpenShiftVersionTableOutput{
+				{Version: "not-a-version"},
+			},
+		}
+
+		filtered, err := malformed.FilterVersionsEqualOrHigherThan("4.20.0")
+
+		Expect(err).To(MatchError(semver.ErrInvalidSemVer))
+		Expect(filtered).To(BeNil())
+	})
+})
+
+func versionStrings(vl *OpenShiftVersionTableList) []string {
+	versions := []string{}
+	for _, version := range vl.OpenShiftVersions {
+		versions = append(versions, version.Version)
+	}
+	return versions
+}
 
 var _ = Describe("HighestAvailableUpgradeInRange", func() {
 	floor := semver.MustParse("4.22.3")

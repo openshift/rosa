@@ -18,6 +18,7 @@ import (
 	//nolint:staticcheck
 	. "github.com/onsi/gomega"
 
+	"github.com/openshift/rosa/pkg/helper/versions"
 	"github.com/openshift/rosa/tests/ci/labels"
 	"github.com/openshift/rosa/tests/utils/config"
 	"github.com/openshift/rosa/tests/utils/constants"
@@ -658,15 +659,25 @@ var _ = Describe("Edit nodepool",
 				versionList, err := versionService.ListAndReflectVersions(clusterChannelGroup, true)
 				Expect(err).ToNot(HaveOccurred())
 
+				// Node pool creation rejects a version more than two minor versions below the
+				// control plane, as [id:61138] and [id:61139] assert. Apply the same floor the
+				// CLI applies before searching, so the search cannot settle on an out-of-skew
+				// source that happens to advertise an in-range upgrade target.
+				minNodePoolVersion, err := versions.GetMinimalHostedMachinePoolVersion(clusterVersion)
+				Expect(err).ToNot(HaveOccurred())
+				compatibleVersions, err := versionList.FilterVersionsEqualOrHigherThan(minNodePoolVersion)
+				Expect(err).ToNot(HaveOccurred())
+
 				// Pick a node pool source version below the cluster version whose highest
 				// advertised upgrade target is still at or below the cluster version, so the
 				// scheduled upgrade never targets a version the cluster does not run yet.
-				lowerVersion, upgradeVersion, err := versionList.FindNearestBackwardUpgradePair(clusterVersion)
+				lowerVersion, upgradeVersion, err := compatibleVersions.FindNearestBackwardUpgradePair(clusterVersion)
 				Expect(err).ToNot(HaveOccurred())
 				if lowerVersion == nil {
 					Skip(fmt.Sprintf(
-						"No node pool version below %s in channel group %s advertises an upgrade "+
-							"target at or below %s", clusterVersion, clusterChannelGroup, clusterVersion))
+						"No node pool version in [%s, %s) in channel group %s advertises an upgrade "+
+							"target at or below %s",
+						minNodePoolVersion, clusterVersion, clusterChannelGroup, clusterVersion))
 				}
 				lVersion := lowerVersion.Version
 
