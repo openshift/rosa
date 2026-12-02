@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"go.uber.org/mock/gomock"
@@ -32,6 +34,7 @@ import (
 	"github.com/spf13/cobra"
 
 	pkgaws "github.com/openshift/rosa/pkg/aws"
+	"github.com/openshift/rosa/pkg/clusterregistryconfig"
 	"github.com/openshift/rosa/pkg/rosa"
 	seaplanemocks "github.com/openshift/rosa/pkg/seaplane/mocks"
 	seaplanepathbind "github.com/openshift/rosa/pkg/seaplane/pathbind"
@@ -159,6 +162,7 @@ var _ = Describe("runSeaplane", func() {
 	var (
 		origExitFn          func(int)
 		origDescribeSubnets func(context.Context, awssdk.Config, string) (*ec2svc.DescribeSubnetsOutput, error)
+		origClusterInput    seaplanepathbind.ClusterCreateInput
 		origArgs            struct {
 			clusterName                 string
 			operatorRolesPrefix         string
@@ -183,6 +187,10 @@ var _ = Describe("runSeaplane", func() {
 	BeforeEach(func() {
 		origExitFn = seaplaneExitFn
 		origDescribeSubnets = seaplaneDescribeSubnets
+		origClusterInput = seaplaneClusterInput
+		// These tests call the runner without Cobra, so no flag normalization runs.
+		// Start with absent inputs instead of pointers allocated by flag registration.
+		seaplaneClusterInput = seaplanepathbind.ClusterCreateInput{}
 		origArgs.clusterName = args.clusterName
 		origArgs.operatorRolesPrefix = args.operatorRolesPrefix
 		origArgs.subnetIDs = args.subnetIDs
@@ -230,6 +238,7 @@ var _ = Describe("runSeaplane", func() {
 	AfterEach(func() {
 		seaplaneExitFn = origExitFn
 		seaplaneDescribeSubnets = origDescribeSubnets
+		seaplaneClusterInput = origClusterInput
 		args.clusterName = origArgs.clusterName
 		args.operatorRolesPrefix = origArgs.operatorRolesPrefix
 		args.subnetIDs = origArgs.subnetIDs
@@ -243,7 +252,6 @@ var _ = Describe("runSeaplane", func() {
 		args.version = origArgs.version
 		args.tags = origArgs.tags
 		args.dryRun = origArgs.dryRun
-		seaplaneClusterInput.Tags = ""
 		args.additionalAllowedPrincipals = origArgs.additionalAllowedPrincipals
 		args.spotTerminationQueueUrl = origArgs.spotTerminationURL
 	})
@@ -314,6 +322,59 @@ var _ = Describe("runSeaplane", func() {
 			"role ARNs must use the GovCloud partition")
 		Expect(rolesRef.NodePoolManagementARN).To(HavePrefix("arn:aws-us-gov:iam::"),
 			"role ARNs must use the GovCloud partition")
+	})
+
+	It("bridges existing registry flags into the typed cluster create request", func() {
+		ctrl := gomock.NewController(GinkgoT())
+		client := seaplanemocks.NewMockInterface(ctrl)
+		v1 := seaplanemocks.NewMockV1alpha1PublicInterface(ctrl)
+		clusters := seaplanemocks.NewMockClusterInterface(ctrl)
+		client.EXPECT().SeaplaneV1alpha1().Return(v1)
+		v1.EXPECT().Clusters().Return(clusters)
+		clusters.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, cluster *v1alpha1.Cluster, _ platform.CreateOptions) (*v1alpha1.Cluster, error) {
+				Expect(cluster.Spec.HostedCluster.Configuration).NotTo(BeNil())
+				image := cluster.Spec.HostedCluster.Configuration.Image
+				Expect(image).NotTo(BeNil())
+				Expect(image.RegistrySources.BlockedRegistries).To(Equal([]string{"blocked.example.com"}))
+				Expect(image.RegistrySources.InsecureRegistries).To(Equal([]string{"internal.example.com:5000"}))
+				Expect(image.RegistrySources.AllowedRegistries).To(BeEmpty())
+				Expect(image.AllowedRegistriesForImport).To(Equal([]v1alpha1.RegistryLocation{
+					{DomainName: "internal.example.com:5000", Insecure: true},
+				}))
+				Expect(cluster.Spec.RegistryAdditionalTrustedCA).To(Equal(map[string]string{
+					"internal.example.com:5000": "test certificate",
+				}))
+				return cluster, nil
+			})
+		cmd := &cobra.Command{}
+		previousRegistryArgs := clusterRegistryConfigArgs
+		DeferCleanup(func() { clusterRegistryConfigArgs = previousRegistryArgs })
+		clusterRegistryConfigArgs = clusterregistryconfig.AddClusterRegistryConfigFlags(cmd)
+		file := filepath.Join(GinkgoT().TempDir(), "registry-ca.json")
+		Expect(os.WriteFile(file, []byte(`{"internal.example.com:5000":"test certificate"}`), 0600)).To(Succeed())
+		for name, value := range map[string]string{
+			"registry-config-blocked-registries":            "blocked.example.com",
+			"registry-config-insecure-registries":           "internal.example.com:5000",
+			"registry-config-allowed-registries-for-import": "internal.example.com:5000:true",
+			"registry-config-additional-trusted-ca":         file,
+		} {
+			Expect(cmd.Flags().Set(name, value)).To(Succeed())
+		}
+		stubSubnets("vpc-123", "us-gov-east-1a")
+		t.RosaRuntime.SeaplaneClient = client
+		Expect(runSeaplaneCreate(context.Background(), t.RosaRuntime, cmd)).To(Succeed())
+	})
+
+	It("rejects the OCM registry allowlist before doing create preflight lookups", func() {
+		cmd := &cobra.Command{}
+		previousRegistryArgs := clusterRegistryConfigArgs
+		DeferCleanup(func() { clusterRegistryConfigArgs = previousRegistryArgs })
+		clusterRegistryConfigArgs = clusterregistryconfig.AddClusterRegistryConfigFlags(cmd)
+		Expect(cmd.Flags().Set("registry-config-platform-allowlist", "allowlist-id")).To(Succeed())
+		handler := &seaplaneClusterCreate{cmd: cmd}
+		Expect(handler.PreRequest(context.Background(), t.RosaRuntime, &seaplaneClusterInput)).To(
+			MatchError(ContainSubstring("not supported for Platform API clusters")))
 	})
 
 	It("does not submit a Platform API create request for a dry run", func() {

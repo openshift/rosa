@@ -25,10 +25,6 @@ resources:
         type: string
       - path: spec.hostedCluster.capabilities.enabled
         type: string
-      - path: spec.hostedCluster.configuration.kubelet.kubeReserved
-        type: string
-      - path: spec.hostedCluster.configuration.kubelet.systemReserved
-        type: string
       - path: spec.hostedCluster.configuration.authentication.oidcProviders
         type: string
         flag: ""
@@ -51,13 +47,23 @@ resources:
         type: string
       - path: spec.hostedCluster.configuration.ingress.componentRoutes
         type: string
+      - path: spec.hostedCluster.configuration.image.registrySources.allowedRegistries
+        type: string
+        flag: registry-config-allowed-registries
+      - path: spec.hostedCluster.configuration.image.registrySources.blockedRegistries
+        type: string
+        flag: registry-config-blocked-registries
+      - path: spec.hostedCluster.configuration.image.registrySources.insecureRegistries
+        type: string
+        flag: registry-config-insecure-registries
+      - path: spec.hostedCluster.configuration.image.allowedRegistriesForImport
+        type: string
+        flag: registry-config-allowed-registries-for-import
       # The API draft marks this nested array as array(object). Keep it on the
       # internal pathbind model without introducing a new CLI flag here.
       - path: spec.hostedCluster.configuration.authentication.oidcProviders
         type: string
         flag: ""
-      - path: spec.hostedCluster.imageContentSources
-        type: string
       - path: spec.hostedCluster.networking.apiServer.allowedCIDRBlocks
         type: string
       - path: spec.hostedCluster.networking.clusterNetwork
@@ -76,6 +82,18 @@ resources:
         type: string
       - path: spec.properties
         type: string
+      - path: spec.registryAdditionalTrustedCA
+        type: string
+        flag: registry-config-additional-trusted-ca
+      # Newly discovered SDK fields are not part of registry management.
+      - path: spec.hostedCluster.autoNode.provisionerConfig.karpenter.azure.clientID
+        flag: ""
+      - path: spec.hostedCluster.autoscaling.kubeClientBurst
+        flag: ""
+      - path: spec.hostedCluster.autoscaling.kubeClientQPS
+        flag: ""
+      - path: spec.hostedCluster.dns.baseDomainPrefix
+        flag: ""
       - path: spec.tags
         type: string
         description: >-

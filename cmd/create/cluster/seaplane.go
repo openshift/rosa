@@ -21,6 +21,7 @@ import (
 
 	rosaaws "github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/clusterautoscaler"
+	"github.com/openshift/rosa/pkg/clusterregistryconfig"
 	"github.com/openshift/rosa/pkg/helper/roles"
 	urlHelper "github.com/openshift/rosa/pkg/helper/url"
 	"github.com/openshift/rosa/pkg/ocm"
@@ -128,6 +129,27 @@ func (h *seaplaneClusterCreate) PreRequest(
 	r *rosa.Runtime,
 	input *seaplanepathbind.ClusterCreateInput,
 ) error {
+	if h.cmd != nil {
+		registry, err := clusterregistryconfig.BuildSeaplaneRegistryConfig(clusterRegistryConfigArgs,
+			clusterregistryconfig.SeaplaneRegistryConfigChanges{
+				AllowedRegistries:          h.cmd.Flags().Changed("registry-config-allowed-registries"),
+				BlockedRegistries:          h.cmd.Flags().Changed("registry-config-blocked-registries"),
+				InsecureRegistries:         h.cmd.Flags().Changed("registry-config-insecure-registries"),
+				AllowedRegistriesForImport: h.cmd.Flags().Changed("registry-config-allowed-registries-for-import"),
+				AdditionalTrustedCA:        h.cmd.Flags().Changed("registry-config-additional-trusted-ca"),
+				PlatformAllowlist:          h.cmd.Flags().Changed("registry-config-platform-allowlist"),
+			})
+		if err != nil {
+			return err
+		}
+		if registry != nil {
+			input.AllowedRegistries = string(registry.AllowedRegistries)
+			input.BlockedRegistries = string(registry.BlockedRegistries)
+			input.InsecureRegistries = string(registry.InsecureRegistries)
+			input.AllowedRegistriesForImport = string(registry.AllowedRegistriesForImport)
+			input.RegistryAdditionalTrustedCA = string(registry.AdditionalTrustedCA)
+		}
+	}
 	if err := validateSeaplaneNetwork(
 		args.machineCIDR,
 		args.serviceCIDR,

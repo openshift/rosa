@@ -17,86 +17,81 @@ import (
 // ClusterCreateInput holds directly-mappable inputs for Cluster create.
 // All non-service-set SDK fields appear here; derived fields (no flag) are set in PreRequest.
 type ClusterCreateInput struct {
-	Name                           string `hfsdk:"metadata.name"`
-	AdditionalTrustBundle          string `hfsdk:"spec.additionalTrustBundle"`
-	DeleteProtection               *bool  `hfsdk:"spec.deleteProtection"`
-	DnsReservationId               string `hfsdk:"spec.dnsReservationId"`
-	ExpirationTimestamp            string `hfsdk:"spec.expirationTimestamp"`
-	RoleARN                        string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.aws.roleARN"`
-	Platform                       string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.platform"`
-	ProvisionerConfigName          string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.name"`
-	BalancingIgnoredLabels         string `hfsdk:"spec.hostedCluster.autoscaling.balancingIgnoredLabels"`
-	Expanders                      string `hfsdk:"spec.hostedCluster.autoscaling.expanders"`
-	MaxFreeDifferenceRatioPercent  *int32 `hfsdk:"spec.hostedCluster.autoscaling.maxFreeDifferenceRatioPercent"`
-	MaxNodeProvisionTime           string `hfsdk:"spec.hostedCluster.autoscaling.maxNodeProvisionTime"`
-	MaxNodesTotal                  *int32 `hfsdk:"spec.hostedCluster.autoscaling.maxNodesTotal"`
-	MaxPodGracePeriod              *int32 `hfsdk:"spec.hostedCluster.autoscaling.maxPodGracePeriod"`
-	PodPriorityThreshold           *int32 `hfsdk:"spec.hostedCluster.autoscaling.podPriorityThreshold"`
-	DelayAfterAddSeconds           *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.delayAfterAddSeconds"`
-	DelayAfterDeleteSeconds        *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.delayAfterDeleteSeconds"`
-	DelayAfterFailureSeconds       *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.delayAfterFailureSeconds"`
-	UnneededDurationSeconds        *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.unneededDurationSeconds"`
-	UtilizationThresholdPercent    *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.utilizationThresholdPercent"`
-	Scaling                        string `hfsdk:"spec.hostedCluster.autoscaling.scaling"`
-	Disabled                       string `hfsdk:"spec.hostedCluster.capabilities.disabled"`
-	Enabled                        string `hfsdk:"spec.hostedCluster.capabilities.enabled"`
-	Channel                        string `hfsdk:"spec.hostedCluster.channel"`
-	OidcProviders                  string `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
-	AuthenticationType             string `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
-	ComponentRoutes                string `hfsdk:"spec.hostedCluster.configuration.ingress.componentRoutes"`
-	ContainerLogMaxFiles           *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.containerLogMaxFiles"`
-	ContainerLogMaxSize            string `hfsdk:"spec.hostedCluster.configuration.kubelet.containerLogMaxSize"`
-	ImageGCHighThresholdPercent    *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.imageGCHighThresholdPercent"`
-	ImageGCLowThresholdPercent     *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.imageGCLowThresholdPercent"`
-	ImageMinimumGCAge              string `hfsdk:"spec.hostedCluster.configuration.kubelet.imageMinimumGCAge"`
-	KubeReserved                   string `hfsdk:"spec.hostedCluster.configuration.kubelet.kubeReserved"`
-	MaxPods                        *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.maxPods"`
-	PodPidsLimit                   *int64 `hfsdk:"spec.hostedCluster.configuration.kubelet.podPidsLimit"`
-	RegistryBurst                  *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.registryBurst"`
-	RegistryPullQPS                *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.registryPullQPS"`
-	SerializeImagePulls            *bool  `hfsdk:"spec.hostedCluster.configuration.kubelet.serializeImagePulls"`
-	StreamingConnectionIdleTimeout string `hfsdk:"spec.hostedCluster.configuration.kubelet.streamingConnectionIdleTimeout"`
-	SystemReserved                 string `hfsdk:"spec.hostedCluster.configuration.kubelet.systemReserved"`
-	AllowedKernelArguments         string `hfsdk:"spec.hostedCluster.configuration.machineConfig.allowedKernelArguments"`
-	HttpProxy                      string `hfsdk:"spec.hostedCluster.configuration.proxy.httpProxy"`
-	HttpsProxy                     string `hfsdk:"spec.hostedCluster.configuration.proxy.httpsProxy"`
-	NoProxy                        string `hfsdk:"spec.hostedCluster.configuration.proxy.noProxy"`
-	SchedulerProfile               string `hfsdk:"spec.hostedCluster.configuration.scheduler.profile"`
-	ImageContentSources            string `hfsdk:"spec.hostedCluster.imageContentSources"`
-	AllocateNodeCIDRs              string `hfsdk:"spec.hostedCluster.networking.allocateNodeCIDRs"`
-	AdvertiseAddress               string `hfsdk:"spec.hostedCluster.networking.apiServer.advertiseAddress"`
-	AllowedCIDRBlocks              string `hfsdk:"spec.hostedCluster.networking.apiServer.allowedCIDRBlocks"`
-	Port                           *int32 `hfsdk:"spec.hostedCluster.networking.apiServer.port"`
-	ClusterNetwork                 string `hfsdk:"spec.hostedCluster.networking.clusterNetwork"`
-	MachineNetwork                 string `hfsdk:"spec.hostedCluster.networking.machineNetwork"`
-	NetworkType                    string `hfsdk:"spec.hostedCluster.networking.networkType"`
-	ServiceNetwork                 string `hfsdk:"spec.hostedCluster.networking.serviceNetwork"`
-	AdditionalAllowedPrincipals    string `hfsdk:"spec.hostedCluster.platform.aws.additionalAllowedPrincipals"`
-	Filters                        string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.filters"`
-	SubnetID                       string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.id"`
-	VPC                            string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.vpc"`
-	Zone                           string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.zone"`
-	EndpointAccess                 string `hfsdk:"spec.hostedCluster.platform.aws.endpointAccess"`
-	MultiArch                      *bool  `hfsdk:"spec.hostedCluster.platform.aws.multiArch"`
-	Region                         string `hfsdk:"spec.hostedCluster.platform.aws.region"`
-	ControlPlaneOperatorARN        string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.controlPlaneOperatorARN"`
-	ImageRegistryARN               string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.imageRegistryARN"`
-	AwsRolesRefIngressARN          string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.ingressARN"`
-	KubeCloudControllerARN         string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.kubeCloudControllerARN"`
-	NetworkARN                     string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.networkARN"`
-	NodePoolManagementARN          string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.nodePoolManagementARN"`
-	StorageARN                     string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.storageARN"`
-	ServiceEndpoints               string `hfsdk:"spec.hostedCluster.platform.aws.serviceEndpoints"`
-	LocalZoneID                    string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.localZoneID"`
-	ControlPlaneARN                string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.controlPlaneARN"`
-	SharedVPCRolesRefIngressARN    string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.ingressARN"`
-	TerminationHandlerQueueURL     string `hfsdk:"spec.hostedCluster.platform.aws.terminationHandlerQueueURL"`
-	PlatformType                   string `hfsdk:"spec.hostedCluster.platform.type"`
-	Version                        string `hfsdk:"spec.hostedCluster.release.image"`
-	OidcConfigId                   string `hfsdk:"spec.oidcConfigId"`
-	Properties                     string `hfsdk:"spec.properties"`
-	Tags                           string `hfsdk:"spec.tags"`
-	OperatorRolesPrefix            string `hfsdk:"-"`
+	Name                          string `hfsdk:"metadata.name"`
+	AdditionalTrustBundle         string `hfsdk:"spec.additionalTrustBundle"`
+	DeleteProtection              *bool  `hfsdk:"spec.deleteProtection"`
+	DnsReservationId              string `hfsdk:"spec.dnsReservationId"`
+	ExpirationTimestamp           string `hfsdk:"spec.expirationTimestamp"`
+	RoleARN                       string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.aws.roleARN"`
+	ClientID                      string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.azure.clientID"`
+	Platform                      string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.platform"`
+	ProvisionerConfigName         string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.name"`
+	BalancingIgnoredLabels        string `hfsdk:"spec.hostedCluster.autoscaling.balancingIgnoredLabels"`
+	Expanders                     string `hfsdk:"spec.hostedCluster.autoscaling.expanders"`
+	KubeClientBurst               *int32 `hfsdk:"spec.hostedCluster.autoscaling.kubeClientBurst"`
+	KubeClientQPS                 *int32 `hfsdk:"spec.hostedCluster.autoscaling.kubeClientQPS"`
+	MaxFreeDifferenceRatioPercent *int32 `hfsdk:"spec.hostedCluster.autoscaling.maxFreeDifferenceRatioPercent"`
+	MaxNodeProvisionTime          string `hfsdk:"spec.hostedCluster.autoscaling.maxNodeProvisionTime"`
+	MaxNodesTotal                 *int32 `hfsdk:"spec.hostedCluster.autoscaling.maxNodesTotal"`
+	MaxPodGracePeriod             *int32 `hfsdk:"spec.hostedCluster.autoscaling.maxPodGracePeriod"`
+	PodPriorityThreshold          *int32 `hfsdk:"spec.hostedCluster.autoscaling.podPriorityThreshold"`
+	DelayAfterAddSeconds          *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.delayAfterAddSeconds"`
+	DelayAfterDeleteSeconds       *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.delayAfterDeleteSeconds"`
+	DelayAfterFailureSeconds      *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.delayAfterFailureSeconds"`
+	UnneededDurationSeconds       *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.unneededDurationSeconds"`
+	UtilizationThresholdPercent   *int32 `hfsdk:"spec.hostedCluster.autoscaling.scaleDown.utilizationThresholdPercent"`
+	Scaling                       string `hfsdk:"spec.hostedCluster.autoscaling.scaling"`
+	Disabled                      string `hfsdk:"spec.hostedCluster.capabilities.disabled"`
+	Enabled                       string `hfsdk:"spec.hostedCluster.capabilities.enabled"`
+	Channel                       string `hfsdk:"spec.hostedCluster.channel"`
+	OidcProviders                 string `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
+	AuthenticationType            string `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
+	AllowedRegistriesForImport    string `hfsdk:"spec.hostedCluster.configuration.image.allowedRegistriesForImport"`
+	AllowedRegistries             string `hfsdk:"spec.hostedCluster.configuration.image.registrySources.allowedRegistries"`
+	BlockedRegistries             string `hfsdk:"spec.hostedCluster.configuration.image.registrySources.blockedRegistries"`
+	InsecureRegistries            string `hfsdk:"spec.hostedCluster.configuration.image.registrySources.insecureRegistries"`
+	ComponentRoutes               string `hfsdk:"spec.hostedCluster.configuration.ingress.componentRoutes"`
+	AllowedKernelArguments        string `hfsdk:"spec.hostedCluster.configuration.machineConfig.allowedKernelArguments"`
+	HttpProxy                     string `hfsdk:"spec.hostedCluster.configuration.proxy.httpProxy"`
+	HttpsProxy                    string `hfsdk:"spec.hostedCluster.configuration.proxy.httpsProxy"`
+	NoProxy                       string `hfsdk:"spec.hostedCluster.configuration.proxy.noProxy"`
+	SchedulerProfile              string `hfsdk:"spec.hostedCluster.configuration.scheduler.profile"`
+	BaseDomainPrefix              string `hfsdk:"spec.hostedCluster.dns.baseDomainPrefix"`
+	AllocateNodeCIDRs             string `hfsdk:"spec.hostedCluster.networking.allocateNodeCIDRs"`
+	AdvertiseAddress              string `hfsdk:"spec.hostedCluster.networking.apiServer.advertiseAddress"`
+	AllowedCIDRBlocks             string `hfsdk:"spec.hostedCluster.networking.apiServer.allowedCIDRBlocks"`
+	Port                          *int32 `hfsdk:"spec.hostedCluster.networking.apiServer.port"`
+	ClusterNetwork                string `hfsdk:"spec.hostedCluster.networking.clusterNetwork"`
+	MachineNetwork                string `hfsdk:"spec.hostedCluster.networking.machineNetwork"`
+	NetworkType                   string `hfsdk:"spec.hostedCluster.networking.networkType"`
+	ServiceNetwork                string `hfsdk:"spec.hostedCluster.networking.serviceNetwork"`
+	AdditionalAllowedPrincipals   string `hfsdk:"spec.hostedCluster.platform.aws.additionalAllowedPrincipals"`
+	Filters                       string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.filters"`
+	SubnetID                      string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.id"`
+	VPC                           string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.vpc"`
+	Zone                          string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.zone"`
+	EndpointAccess                string `hfsdk:"spec.hostedCluster.platform.aws.endpointAccess"`
+	MultiArch                     *bool  `hfsdk:"spec.hostedCluster.platform.aws.multiArch"`
+	Region                        string `hfsdk:"spec.hostedCluster.platform.aws.region"`
+	ControlPlaneOperatorARN       string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.controlPlaneOperatorARN"`
+	ImageRegistryARN              string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.imageRegistryARN"`
+	AwsRolesRefIngressARN         string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.ingressARN"`
+	KubeCloudControllerARN        string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.kubeCloudControllerARN"`
+	NetworkARN                    string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.networkARN"`
+	NodePoolManagementARN         string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.nodePoolManagementARN"`
+	StorageARN                    string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.storageARN"`
+	ServiceEndpoints              string `hfsdk:"spec.hostedCluster.platform.aws.serviceEndpoints"`
+	LocalZoneID                   string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.localZoneID"`
+	ControlPlaneARN               string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.controlPlaneARN"`
+	SharedVPCRolesRefIngressARN   string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.ingressARN"`
+	TerminationHandlerQueueURL    string `hfsdk:"spec.hostedCluster.platform.aws.terminationHandlerQueueURL"`
+	PlatformType                  string `hfsdk:"spec.hostedCluster.platform.type"`
+	Version                       string `hfsdk:"spec.hostedCluster.release.image"`
+	OidcConfigId                  string `hfsdk:"spec.oidcConfigId"`
+	Properties                    string `hfsdk:"spec.properties"`
+	RegistryAdditionalTrustedCA   string `hfsdk:"spec.registryAdditionalTrustedCA"`
+	Tags                          string `hfsdk:"spec.tags"`
+	OperatorRolesPrefix           string `hfsdk:"-"`
 }
 
 // ClusterCreatePlatformAPIFlags lists the cobra flag names registered by
@@ -118,26 +113,16 @@ var ClusterCreatePlatformAPIFlags = []string{
 	"disable-cluster-capabilities",
 	"enable-cluster-capabilities",
 	"channel",
+	"registry-config-allowed-registries-for-import",
+	"registry-config-allowed-registries",
+	"registry-config-blocked-registries",
+	"registry-config-insecure-registries",
 	"component-routes",
-	"container-log-max-files",
-	"container-log-max-size",
-	"image-gc-high-threshold-percent",
-	"image-gc-low-threshold-percent",
-	"image-minimum-gc-age",
-	"kube-reserved",
-	"max-pods",
-	"pod-pids-limit",
-	"registry-burst",
-	"registry-pull-qps",
-	"serialize-image-pulls",
-	"streaming-connection-idle-timeout",
-	"system-reserved",
 	"allowed-kernel-arguments",
 	"http-proxy",
 	"https-proxy",
 	"no-proxy",
 	"scheduler-profile",
-	"image-content-sources",
 	"allocate-node-cidrs",
 	"advertise-address",
 	"allowed-cidr-blocks",
@@ -169,6 +154,7 @@ var ClusterCreatePlatformAPIFlags = []string{
 	"version",
 	"oidc-config-id",
 	"properties",
+	"registry-config-additional-trusted-ca",
 	"tags",
 	"operator-roles-prefix",
 }
@@ -210,37 +196,13 @@ func RegisterClusterCreateFlags(cmd *cobra.Command, input *ClusterCreateInput) {
 		f.StringVar(&input.Enabled, "enable-cluster-capabilities", "", "Comma-separated capabilities to enable at cluster installation.")
 	})
 	registerIfNew(f, "channel", func() { f.StringVar(&input.Channel, "channel", "", "") })
+	registerIfNew(f, "registry-config-allowed-registries-for-import", func() {
+		f.StringVar(&input.AllowedRegistriesForImport, "registry-config-allowed-registries-for-import", "", "")
+	})
+	registerIfNew(f, "registry-config-allowed-registries", func() { f.StringVar(&input.AllowedRegistries, "registry-config-allowed-registries", "", "") })
+	registerIfNew(f, "registry-config-blocked-registries", func() { f.StringVar(&input.BlockedRegistries, "registry-config-blocked-registries", "", "") })
+	registerIfNew(f, "registry-config-insecure-registries", func() { f.StringVar(&input.InsecureRegistries, "registry-config-insecure-registries", "", "") })
 	registerIfNew(f, "component-routes", func() { f.StringVar(&input.ComponentRoutes, "component-routes", "", "") })
-	registerIfNew(f, "container-log-max-files", func() {
-		input.ContainerLogMaxFiles = new(int32)
-		f.Int32Var(input.ContainerLogMaxFiles, "container-log-max-files", 0, "")
-	})
-	registerIfNew(f, "container-log-max-size", func() { f.StringVar(&input.ContainerLogMaxSize, "container-log-max-size", "", "") })
-	registerIfNew(f, "image-gc-high-threshold-percent", func() {
-		input.ImageGCHighThresholdPercent = new(int32)
-		f.Int32Var(input.ImageGCHighThresholdPercent, "image-gc-high-threshold-percent", 0, "")
-	})
-	registerIfNew(f, "image-gc-low-threshold-percent", func() {
-		input.ImageGCLowThresholdPercent = new(int32)
-		f.Int32Var(input.ImageGCLowThresholdPercent, "image-gc-low-threshold-percent", 0, "")
-	})
-	registerIfNew(f, "image-minimum-gc-age", func() { f.StringVar(&input.ImageMinimumGCAge, "image-minimum-gc-age", "", "") })
-	registerIfNew(f, "kube-reserved", func() { f.StringVar(&input.KubeReserved, "kube-reserved", "", "") })
-	registerIfNew(f, "max-pods", func() { input.MaxPods = new(int32); f.Int32Var(input.MaxPods, "max-pods", 0, "") })
-	registerIfNew(f, "pod-pids-limit", func() { input.PodPidsLimit = new(int64); f.Int64Var(input.PodPidsLimit, "pod-pids-limit", 0, "") })
-	registerIfNew(f, "registry-burst", func() { input.RegistryBurst = new(int32); f.Int32Var(input.RegistryBurst, "registry-burst", 0, "") })
-	registerIfNew(f, "registry-pull-qps", func() {
-		input.RegistryPullQPS = new(int32)
-		f.Int32Var(input.RegistryPullQPS, "registry-pull-qps", 0, "")
-	})
-	registerIfNew(f, "serialize-image-pulls", func() {
-		input.SerializeImagePulls = new(bool)
-		f.BoolVar(input.SerializeImagePulls, "serialize-image-pulls", false, "")
-	})
-	registerIfNew(f, "streaming-connection-idle-timeout", func() {
-		f.StringVar(&input.StreamingConnectionIdleTimeout, "streaming-connection-idle-timeout", "", "")
-	})
-	registerIfNew(f, "system-reserved", func() { f.StringVar(&input.SystemReserved, "system-reserved", "", "") })
 	registerIfNew(f, "allowed-kernel-arguments", func() { f.StringVar(&input.AllowedKernelArguments, "allowed-kernel-arguments", "", "") })
 	registerIfNew(f, "http-proxy", func() { f.StringVar(&input.HttpProxy, "http-proxy", "", "") })
 	registerIfNew(f, "https-proxy", func() { f.StringVar(&input.HttpsProxy, "https-proxy", "", "") })
@@ -248,7 +210,6 @@ func RegisterClusterCreateFlags(cmd *cobra.Command, input *ClusterCreateInput) {
 	registerIfNew(f, "scheduler-profile", func() {
 		f.StringVar(&input.SchedulerProfile, "scheduler-profile", "", "Scheduler profile. Valid values are LowNodeUtilization, HighNodeUtilization, and NoScoring.")
 	})
-	registerIfNew(f, "image-content-sources", func() { f.StringVar(&input.ImageContentSources, "image-content-sources", "", "") })
 	registerIfNew(f, "allocate-node-cidrs", func() { f.StringVar(&input.AllocateNodeCIDRs, "allocate-node-cidrs", "", "") })
 	registerIfNew(f, "advertise-address", func() { f.StringVar(&input.AdvertiseAddress, "advertise-address", "", "") })
 	registerIfNew(f, "allowed-cidr-blocks", func() { f.StringVar(&input.AllowedCIDRBlocks, "allowed-cidr-blocks", "", "") })
@@ -282,6 +243,9 @@ func RegisterClusterCreateFlags(cmd *cobra.Command, input *ClusterCreateInput) {
 	registerIfNew(f, "version", func() { f.StringVar(&input.Version, "version", "", "OpenShift release image for the cluster.") })
 	registerIfNew(f, "oidc-config-id", func() { f.StringVar(&input.OidcConfigId, "oidc-config-id", "", "") })
 	registerIfNew(f, "properties", func() { f.StringVar(&input.Properties, "properties", "", "") })
+	registerIfNew(f, "registry-config-additional-trusted-ca", func() {
+		f.StringVar(&input.RegistryAdditionalTrustedCA, "registry-config-additional-trusted-ca", "", "")
+	})
 	registerIfNew(f, "tags", func() {
 		f.StringVar(&input.Tags, "tags", "", "Apply user defined tags to all resources created by ROSA in AWS. Tags are comma separated, for example: 'key value, foo bar'. Keys or values with spaces use double quotes; quote the whole flag for your shell (bash/zsh/PowerShell: --tags '\"Cost Center\":\"Finance Team\"'; Windows cmd.exe: --tags \"\"\"Cost Center\"\":\"\"Finance Team\"\"\"). Empty values (key:) are supported for ROSA Classic only, not for Hosted Control Plane.")
 	})
@@ -359,38 +323,6 @@ func normalizeClusterCreateInput(cmd *cobra.Command, input *ClusterCreateInput) 
 	if cmd.Flags().Lookup("autoscaler-pod-priority-threshold") != nil && !cmd.Flag("autoscaler-pod-priority-threshold").Changed &&
 		input.PodPriorityThreshold != nil {
 		input.PodPriorityThreshold = nil
-	}
-	if cmd.Flags().Lookup("container-log-max-files") != nil && !cmd.Flag("container-log-max-files").Changed &&
-		input.ContainerLogMaxFiles != nil {
-		input.ContainerLogMaxFiles = nil
-	}
-	if cmd.Flags().Lookup("image-gc-high-threshold-percent") != nil && !cmd.Flag("image-gc-high-threshold-percent").Changed &&
-		input.ImageGCHighThresholdPercent != nil {
-		input.ImageGCHighThresholdPercent = nil
-	}
-	if cmd.Flags().Lookup("image-gc-low-threshold-percent") != nil && !cmd.Flag("image-gc-low-threshold-percent").Changed &&
-		input.ImageGCLowThresholdPercent != nil {
-		input.ImageGCLowThresholdPercent = nil
-	}
-	if cmd.Flags().Lookup("max-pods") != nil && !cmd.Flag("max-pods").Changed &&
-		input.MaxPods != nil {
-		input.MaxPods = nil
-	}
-	if cmd.Flags().Lookup("pod-pids-limit") != nil && !cmd.Flag("pod-pids-limit").Changed &&
-		input.PodPidsLimit != nil {
-		input.PodPidsLimit = nil
-	}
-	if cmd.Flags().Lookup("registry-burst") != nil && !cmd.Flag("registry-burst").Changed &&
-		input.RegistryBurst != nil {
-		input.RegistryBurst = nil
-	}
-	if cmd.Flags().Lookup("registry-pull-qps") != nil && !cmd.Flag("registry-pull-qps").Changed &&
-		input.RegistryPullQPS != nil {
-		input.RegistryPullQPS = nil
-	}
-	if cmd.Flags().Lookup("serialize-image-pulls") != nil && !cmd.Flag("serialize-image-pulls").Changed &&
-		input.SerializeImagePulls != nil {
-		input.SerializeImagePulls = nil
 	}
 	if cmd.Flags().Lookup("port") != nil && !cmd.Flag("port").Changed &&
 		input.Port != nil {

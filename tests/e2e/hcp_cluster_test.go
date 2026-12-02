@@ -633,12 +633,8 @@ var _ = Describe("HCP cluster testing",
 			})
 
 		It("create ROSA HCP with registry config can work well via rosa cli  - [id:76394]",
-			labels.High, labels.Runtime.Day1Post, labels.FedRAMP, labels.Seaplane.Deferred,
+			labels.High, labels.Runtime.Day1Post, labels.FedRAMP, labels.Seaplane.InProgress,
 			func() {
-				// V2: registry_config is not on Platform API create/describe yet.
-				if isSeaplaneMode() {
-					Skip("registry config is not available on Platform API v2 yet")
-				}
 				By("Check the help message of 'rosa create cluster -h'")
 				helpOutput, _, err := clusterService.Create("", "-h")
 				Expect(err).To(BeNil())
@@ -654,9 +650,10 @@ var _ = Describe("HCP cluster testing",
 				clusterDetail, err := clusterService.ReflectClusterDescription(output)
 				Expect(err).To(BeNil())
 
-				if clusterConfig.RegistryConfig {
-					Skip("It is only for registry config enabled clusters")
+				if !profile.ClusterConfig.RegistriesConfig {
+					Skip("This case requires a cluster created with registry config")
 				}
+				Expect(clusterDetail.RegistryConfiguration).NotTo(BeEmpty())
 				jsonData, err := clusterService.GetJSONClusterDescription(clusterID)
 				Expect(err).To(BeNil())
 
@@ -741,15 +738,41 @@ var _ = Describe("HCP cluster testing",
 				Expect(helpOutput.String()).To(ContainSubstring("--registry-config-additional-trusted-ca"))
 
 				if isSeaplane {
-					// Registry edit is not wired on Seaplane cluster edit yet.
-					By("V2: registry-config edit is rejected until Seaplane edit wiring")
+					By("Save existing image import restrictions")
+					original, err := clusterService.GetJSONClusterDescription(clusterID)
+					Expect(err).NotTo(HaveOccurred())
+					var originalImports []string
+					if locations, ok := original.DigObject("registry_config", "allowed_registries_for_import").([]interface{}); ok {
+						for _, item := range locations {
+							location := item.(map[string]interface{})
+							insecure, _ := location["insecure"].(bool)
+							originalImports = append(originalImports, fmt.Sprintf("%s:%t", location["domain_name"], insecure))
+						}
+					}
+					DeferCleanup(func() {
+						_, restoreErr := clusterService.EditCluster(clusterID,
+							"--registry-config-allowed-registries-for-import", strings.Join(originalImports, ","), "-y")
+						Expect(restoreErr).NotTo(HaveOccurred())
+					})
+					By("Set image import restrictions and read them back")
 					out, err := clusterService.EditCluster(
 						clusterID,
-						"--registry-config-allowed-registries", "quay.io",
+						"--registry-config-allowed-registries-for-import", "internal.example.com:5000:true",
 						"-y",
 					)
-					Expect(err).To(HaveOccurred())
-					Expect(out.String()).To(ContainSubstring("specify at least one supported flag"))
+					Expect(err).NotTo(HaveOccurred())
+					Expect(out.String()).To(ContainSubstring("Updated cluster"))
+					updated, err := clusterService.GetJSONClusterDescription(clusterID)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(updated.DigObject("registry_config", "allowed_registries_for_import")).To(Equal([]interface{}{
+						map[string]interface{}{"domain_name": "internal.example.com:5000", "insecure": true},
+					}))
+					By("Clear image import restrictions")
+					_, err = clusterService.EditCluster(clusterID, "--registry-config-allowed-registries-for-import", "", "-y")
+					Expect(err).NotTo(HaveOccurred())
+					updated, err = clusterService.GetJSONClusterDescription(clusterID)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(updated.DigObject("registry_config", "allowed_registries_for_import")).To(Or(BeNil(), BeEmpty()))
 					return
 				}
 
