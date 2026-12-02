@@ -55,6 +55,10 @@ type Autoscaler struct {
 	ScaleDown                   AutoscalerScaleDown       `yaml:"scale_down,omitempty"`
 	SkipNodesWithLocalStorage   bool                      `yaml:"skip_nodes_with_local_storage,omitempty"`
 	IgnoreDaemonSetsUtilization bool                      `yaml:"ignore_daemonsets_utilization,omitempty"`
+	Expanders                   []string                  `yaml:"expanders,omitempty"`
+	MaxFreeDifferenceRatio      string                    `yaml:"max_free_difference_ratio,omitempty"`
+	KubeClientQPS               int                       `yaml:"kube_client_qps,omitempty"`
+	KubeClientBurst             int                       `yaml:"kube_client_burst,omitempty"`
 }
 
 type AutoscalerResourcesLimits struct {
