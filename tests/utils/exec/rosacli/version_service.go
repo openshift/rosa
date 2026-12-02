@@ -225,6 +225,99 @@ func (vl *OpenShiftVersionTableList) FindNearestBackwardOptionalVersion(
 
 }
 
+// HighestAvailableUpgradeInRange returns the highest version in a
+// comma-separated available-upgrades list that is an upgrade over `floor` and
+// not higher than `ceiling`, that is `floor` < entry <= `ceiling`.
+//
+// `floor` is exclusive so the result is always strictly newer than the version
+// advertising it: scheduling a node pool "upgrade" to the same or an older
+// version is not a valid upgrade. `ceiling` is inclusive so a target equal to
+// the cluster version stays eligible.
+//
+// The input order is not trusted, so every entry is compared instead of
+// assuming the advertised list is sorted. It returns an empty string when the
+// list is empty or no entry falls in the range, and an error when an entry is
+// not valid semver.
+func HighestAvailableUpgradeInRange(availableUpgrades string, floor, ceiling *semver.Version) (string, error) {
+	var highest string
+	var highestSemVer *semver.Version
+	for _, availableUpgrade := range helper.ParseCommaSeparatedStrings(availableUpgrades) {
+		upgradeSemVer, err := semver.NewVersion(availableUpgrade)
+		if err != nil {
+			return "", err
+		}
+		if upgradeSemVer.GreaterThan(ceiling) || !upgradeSemVer.GreaterThan(floor) {
+			continue
+		}
+		if highestSemVer == nil || upgradeSemVer.GreaterThan(highestSemVer) {
+			highest = availableUpgrade
+			highestSemVer = upgradeSemVer
+		}
+	}
+	return highest, nil
+}
+
+// FindNearestBackwardUpgradePair finds a usable upgrade pair for a cluster
+// running `ceilingVersion`: a `source` version from this list that is lower
+// than `ceilingVersion`, together with the highest `target` that `source`
+// advertises in AvailableUpgrades, that is newer than `source`, and that is
+// not higher than `ceilingVersion`. A target equal to `ceilingVersion` is
+// eligible; a target equal to or older than `source` is not, because that is
+// not an upgrade.
+//
+// The search walks backward one optional (z-stream) version at a time from
+// `ceilingVersion` using FindNearestBackwardOptionalVersion, which keeps the
+// same major version but does cross minor boundaries downward, so the walk is
+// only bounded by the entries present in the list. Sources that advertise no
+// eligible target are skipped and the walk continues to the next lower version
+// until the list is exhausted.
+//
+// Callers are therefore expected to pre-filter the list to the versions their
+// cluster accepts, both by product (for example `rosa list versions
+// --hosted-cp` for node pools) and by the lowest version the cluster tolerates
+// (see FilterVersionsEqualOrHigherThan). Without that floor the walk can reach
+// a source the cluster rejects even though the pair itself looks valid.
+//
+// It returns (nil, "", nil) when the list offers no such pair, so callers can
+// skip rather than fail. Lookup and semver parse errors are returned instead.
+func (vl *OpenShiftVersionTableList) FindNearestBackwardUpgradePair(ceilingVersion string) (
+	source *OpenShiftVersionTableOutput, target string, err error) {
+	ceilingSemVer, err := semver.NewVersion(ceilingVersion)
+	if err != nil {
+		return nil, "", err
+	}
+
+	currentVersion := ceilingVersion
+	for {
+		lowerVersion, findErr := vl.FindNearestBackwardOptionalVersion(currentVersion, 1, false)
+		if findErr != nil {
+			return nil, "", findErr
+		}
+		if lowerVersion == nil {
+			log.Logger.Debugf("No version lower than %s is available in the list", currentVersion)
+			return nil, "", nil
+		}
+		currentVersion = lowerVersion.Version
+
+		sourceSemVer, parseErr := semver.NewVersion(lowerVersion.Version)
+		if parseErr != nil {
+			return nil, "", parseErr
+		}
+		target, err = HighestAvailableUpgradeInRange(lowerVersion.AvailableUpgrades, sourceSemVer, ceilingSemVer)
+		if err != nil {
+			return nil, "", err
+		}
+		if target != "" {
+			log.Logger.Debugf("Got the upgrade pair %s -> %s, not higher than %s",
+				lowerVersion.Version, target, ceilingVersion)
+			return lowerVersion, target, nil
+		}
+		log.Logger.Debugf(
+			"The lower version %s has no available upgrade at or below %s, continue to find next one",
+			lowerVersion.Version, ceilingVersion)
+	}
+}
+
 // Sort sort the version list from lower to higher (or reverse)
 func (vl *OpenShiftVersionTableList) Sort(reverse bool) (nvl *OpenShiftVersionTableList, err error) {
 	versionListIndexMap := make(map[string]*OpenShiftVersionTableOutput)
@@ -301,6 +394,38 @@ func (vl *OpenShiftVersionTableList) FilterVersionsLowerThan(
 	}
 
 	return
+}
+
+// FilterVersionsEqualOrHigherThan is the counterpart of FilterVersionsLowerThan:
+// it keeps the entries that are at or above `version` and returns them as a new
+// `OpenShiftVersionTableList`.
+//
+// It is meant for applying a cluster's lowest acceptable version as a floor
+// before searching the list, for example the minimum node pool version a hosted
+// control plane accepts, so a search cannot settle on a version the cluster
+// would reject. It returns an error when `version` or any listed version is not
+// valid semver.
+func (vl *OpenShiftVersionTableList) FilterVersionsEqualOrHigherThan(
+	version string) (*OpenShiftVersionTableList, error) {
+	givenSemVer, err := semver.NewVersion(version)
+	if err != nil {
+		return nil, err
+	}
+
+	var filteredVersions []*OpenShiftVersionTableOutput
+	for _, listedVersion := range vl.OpenShiftVersions {
+		listedSemVer, parseErr := semver.NewVersion(listedVersion.Version)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if !listedSemVer.LessThan(givenSemVer) {
+			filteredVersions = append(filteredVersions, listedVersion)
+		}
+	}
+
+	return &OpenShiftVersionTableList{
+		OpenShiftVersions: filteredVersions,
+	}, nil
 }
 
 func (vl *OpenShiftVersionTableList) DefaultVersion() (defaultVersion *OpenShiftVersionTableOutput) {
