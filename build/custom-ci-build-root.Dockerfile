@@ -5,7 +5,7 @@
 #
 # ci-operator clones the repository into pipeline:src on top of this image.
 # Do not copy source or warm caches here.
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1795507689
+FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796214065
 # The pipeline:src build runs clonerefs as the image user to create /go, which
 # the go-toolset default user (1001) cannot do.
 USER root
