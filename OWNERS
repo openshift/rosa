@@ -9,9 +9,11 @@ approvers:
 - robpblake
 - davidleerh
 - dustman9000
+- rvanderp3
 - red-hat-konflux[bot]
 reviewers:
 - jerichokeyne
 - olucasfreitas
 - amandahla
 - markirish
+- rvanderp3
