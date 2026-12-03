@@ -20,7 +20,7 @@ RUN go env -w GOFLAGS=-buildvcs=false
 RUN make release
 # Download the full module graph (including test-only modules such as Ginkgo and
 # Gomega) so the runtime image can compile ./tests/e2e without network access.
-RUN GOTOOLCHAIN=auto go mod download
+RUN go mod download
 
 # Keep the runtime on the same RHEL major as the builder above: this stage reuses the
 # builder's Python tree (/awscli, installed with the builder's pip) and its Go toolchain,
