@@ -23,6 +23,7 @@ var _ = Describe("CreateImageMirrorOptions", func() {
 
 	Context("NewCreateImageMirrorUserOptions", func() {
 		It("should create default user options", func() {
+			Expect(userOptions.Id).To(Equal(""))
 			Expect(userOptions.Type).To(Equal("digest"))
 			Expect(userOptions.Source).To(Equal(""))
 			Expect(userOptions.Mirrors).To(BeEmpty())
@@ -36,6 +37,7 @@ var _ = Describe("CreateImageMirrorOptions", func() {
 		})
 
 		It("should initialize args with default values", func() {
+			Expect(imageMirrorOptions.args.Id).To(Equal(""))
 			Expect(imageMirrorOptions.args.Type).To(Equal("digest"))
 			Expect(imageMirrorOptions.args.Source).To(Equal(""))
 			Expect(imageMirrorOptions.args.Mirrors).To(BeEmpty())
