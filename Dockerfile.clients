@@ -1,7 +1,7 @@
 # Prow presubmit client image: lint, build, test, commits, coverage.
 # Source is copied at image build (ci-operator builds this image from the PR tree).
 # Custom images with from: rosa-clients do not clone again unless clone: true.
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
+FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796321832
 USER root
 WORKDIR /opt/app-root/src
 RUN dnf install -y --setopt=install_weak_deps=False --nodocs jq && \
