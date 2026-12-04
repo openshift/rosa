@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/openshift-online/ocm-common/pkg/aws/aws_client"
 
+	raws "github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/tests/ci/labels"
 	"github.com/openshift/rosa/tests/utils/config"
 	"github.com/openshift/rosa/tests/utils/constants"
@@ -72,7 +73,6 @@ var _ = Describe("Cluster Upgrade testing",
 			clusterService           rosacli.ClusterService
 			upgradeService           rosacli.UpgradeService
 			ocmResourceService       rosacli.OCMResourceService
-			versionService           rosacli.VersionService
 			arbitraryPoliciesToClean []string
 			awsClient                *aws_client.AWSClient
 			profile                  *handler.Profile
@@ -96,7 +96,6 @@ var _ = Describe("Cluster Upgrade testing",
 			clusterService = rosaClient.Cluster
 			upgradeService = rosaClient.Upgrade
 			ocmResourceService = rosaClient.OCMResource
-			versionService = rosaClient.Version
 
 			By("Load the profile")
 			profile = handler.LoadProfileYamlFileByENV()
@@ -303,9 +302,13 @@ var _ = Describe("Cluster Upgrade testing",
 					Expect(err).To(BeNil())
 				}
 				By("Upgrade operator-roles in auto mode")
+				// Pass the same upgrade target used for 'rosa upgrade roles' above, so both
+				// commands resolve their IAM policy version from the cluster's upgrade target
+				// instead of the newest version in the channel group.
 				_, err = ocmResourceService.UpgradeOperatorRoles(
 					"-c", clusterID,
 					"--mode", "auto",
+					"--version", upgradingVersion,
 					"-y",
 				)
 				Expect(err).To(BeNil())
@@ -638,10 +641,10 @@ var _ = Describe("Cluster Upgrade testing",
 					Expect(err).To(BeNil())
 
 					By("Check account role version")
-					clusterVersionList, err := versionService.ListAndReflectVersions(profile.ChannelGroup, false)
-					Expect(err).To(BeNil())
-					expectedPolicyVersion, err := clusterVersionList.FindDefaultUpdatedPolicyVersion()
-					Expect(err).To(BeNil())
+					// The roles are upgraded to the cluster's own upgrade target, so the expected
+					// policy version comes from that target and not from the 'rosa list versions'
+					// default, which can be a newer stream than this cluster is upgrading to.
+					expectedPolicyVersion := helper.SplitMajorVersion(upgradingVersion)
 					for _, accArn := range accRoles {
 						fmt.Println("accArn: ", accArn)
 						parse, err := arn.Parse(accArn)
@@ -650,11 +653,11 @@ var _ = Describe("Cluster Upgrade testing",
 						accRoleName := parts[len(parts)-1]
 						accRole, err := awsClient.GetRole(accRoleName)
 						Expect(err).To(BeNil())
-						for _, tag := range accRole.Tags {
-							if *tag.Key == versionTagName {
-								Expect(*tag.Value).To(Equal(expectedPolicyVersion))
-							}
-						}
+						_, versionTagValue := raws.GetTagValues(accRole.Tags)
+						Expect(versionTagValue).ToNot(BeEmpty(),
+							"account role %q is missing the %q tag", accRoleName, versionTagName)
+						Expect(versionTagValue).To(Equal(expectedPolicyVersion),
+							"account role %q has an unexpected %q tag", accRoleName, versionTagName)
 					}
 
 					By("Check operator role version")
@@ -668,11 +671,11 @@ var _ = Describe("Cluster Upgrade testing",
 						policyArn := *opPolicy[0].PolicyArn
 						policy, err := awsClient.GetIAMPolicy(policyArn)
 						Expect(err).To(BeNil())
-						for _, tag := range policy.Tags {
-							if *tag.Key == versionTagName {
-								Expect(*tag.Value).To(Equal(expectedPolicyVersion))
-							}
-						}
+						_, versionTagValue := raws.GetTagValues(policy.Tags)
+						Expect(versionTagValue).ToNot(BeEmpty(),
+							"operator role policy %q is missing the %q tag", policyArn, versionTagName)
+						Expect(versionTagValue).To(Equal(expectedPolicyVersion),
+							"operator role policy %q has an unexpected %q tag", policyArn, versionTagName)
 					}
 				}
 			})
