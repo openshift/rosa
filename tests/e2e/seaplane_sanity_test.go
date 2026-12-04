@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -744,11 +745,11 @@ var _ = Describe("Seaplane sanity",
 					GinkgoWriter.Printf("[%s] node pool %s: phase=%s conditions=%s\n",
 						time.Now().Format(time.RFC3339), np1Name, n.Status.Phase,
 						seaplaneFormatNodePoolConditions(n.Status.Conditions))
-					return n.Status.Phase == v1alpha1.NodePoolPhaseReady
+					return apimeta.IsStatusConditionTrue(n.Status.Conditions, "Ready")
 				},
 				seaplaneNodePoolReadyInterval, seaplaneNodePoolReadyTimeout,
-			)).To(Succeed(), "node pool %s should reach Ready phase", np1Name)
-			GinkgoWriter.Printf("NodePool %s is Ready\n", np1Name)
+			)).To(Succeed(), "node pool %s should have Ready condition True", np1Name)
+			GinkgoWriter.Printf("NodePool %s has Ready condition True\n", np1Name)
 
 			By("Waiting for node pool 2 to become Ready")
 			Expect(nodePools.WaitUntil(ctx, np2ResourceName,
@@ -759,11 +760,11 @@ var _ = Describe("Seaplane sanity",
 					GinkgoWriter.Printf("[%s] node pool %s: phase=%s conditions=%s\n",
 						time.Now().Format(time.RFC3339), np2Name, n.Status.Phase,
 						seaplaneFormatNodePoolConditions(n.Status.Conditions))
-					return n.Status.Phase == v1alpha1.NodePoolPhaseReady
+					return apimeta.IsStatusConditionTrue(n.Status.Conditions, "Ready")
 				},
 				seaplaneNodePoolReadyInterval, seaplaneNodePoolReadyTimeout,
-			)).To(Succeed(), "node pool %s should reach Ready phase", np2Name)
-			GinkgoWriter.Printf("NodePool %s is Ready\n", np2Name)
+			)).To(Succeed(), "node pool %s should have Ready condition True", np2Name)
+			GinkgoWriter.Printf("NodePool %s has Ready condition True\n", np2Name)
 
 			By("Listing machine pools via CLI and verifying both appear")
 			listMpOut, err := rosacli.NewClient().Runner.
