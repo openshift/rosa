@@ -811,6 +811,21 @@ var _ = Describe("Seaplane sanity",
 				"node pool %s replicas must be 3 after edit", np1Name)
 			GinkgoWriter.Printf("NodePool %s after edit:\n%s\n", np1Name, np1EditOut.String())
 
+			By("Waiting for node pool 1 to have Ready condition True after scale-up")
+			Expect(nodePools.WaitUntil(ctx, np1ResourceName,
+				func(n *v1alpha1.NodePool) bool {
+					if n == nil {
+						return false
+					}
+					GinkgoWriter.Printf("[%s] node pool %s (after scale-up): phase=%s conditions=%s\n",
+						time.Now().Format(time.RFC3339), np1Name, n.Status.Phase,
+						seaplaneFormatNodePoolConditions(n.Status.Conditions))
+					return apimeta.IsStatusConditionTrue(n.Status.Conditions, "Ready")
+				},
+				seaplaneNodePoolReadyInterval, seaplaneNodePoolReadyTimeout,
+			)).To(Succeed(), "node pool %s should have Ready condition True after scale-up", np1Name)
+			GinkgoWriter.Printf("NodePool %s has Ready condition True after scale-up to 3 replicas\n", np1Name)
+
 			By("Initiating node pool 2 deletion via CLI (cluster delete completes it)")
 			_, err = rosacli.NewClient().Runner.
 				Cmd("delete", "machinepool").
