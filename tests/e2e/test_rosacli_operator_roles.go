@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/openshift-online/ocm-common/pkg/aws/aws_client"
 
+	"github.com/openshift/rosa/pkg/seaplane"
 	"github.com/openshift/rosa/tests/ci/labels"
 	"github.com/openshift/rosa/tests/utils/config"
 	"github.com/openshift/rosa/tests/utils/constants"
@@ -462,6 +463,147 @@ var _ = Describe("Edit operator roles", labels.Feature.OperatorRoles, func() {
 					"either a cluster key for STS cluster or an operator roles prefix must be specified"))
 		})
 })
+
+// V2 (Platform API / seaplane) operator-role creation bypasses OCM entirely, so permission
+// boundary support there is validated directly against AWS IAM rather than through a cluster.
+// See ROSAENG-68179.
+var _ = Describe("Create operator-roles with permission boundary via the V2 API",
+	labels.Feature.OperatorRoles, func() {
+		defer GinkgoRecover()
+
+		var (
+			rosaClient             *rosacli.Client
+			ocmResourceService     rosacli.OCMResourceService
+			awsClient              *aws_client.AWSClient
+			oidcConfigID           string
+			operatorRolePrefix     string
+			permissionsBoundaryArn = "arn:aws:iam::aws:policy/AdministratorAccess"
+		)
+
+		BeforeEach(func() {
+			if !isSeaplaneMode() {
+				Skip("This case only runs against the Platform API (V2) via SEAPLANE_URL")
+			}
+
+			By("Init the client")
+			rosaClient = rosacli.NewClient()
+			ocmResourceService = rosaClient.OCMResource
+
+			var err error
+			awsClient, err = aws_client.CreateAWSClient("", "")
+			Expect(err).To(BeNil())
+
+			By("Create a managed OIDC config to back the operator roles")
+			output, err := ocmResourceService.CreateOIDCConfig("--mode", "auto", "-o", "json", "-y")
+			Expect(err).To(BeNil())
+			createdConfig := rosaClient.Parser.JsonData.Input(output).Parse()
+			oidcConfigID = createdConfig.DigString("id")
+			if oidcConfigID == "" {
+				oidcConfigID = createdConfig.DigString("metadata", "uid")
+			}
+			Expect(oidcConfigID).ToNot(BeEmpty(), "create response should include the new OIDC config ID")
+		})
+
+		AfterEach(func() {
+			if oidcConfigID != "" {
+				By("Clean up the OIDC config")
+				_, err := ocmResourceService.DeleteOIDCConfig(
+					"--oidc-config-id", oidcConfigID,
+					"--mode", "auto",
+					"-y",
+				)
+				Expect(err).To(BeNil())
+			}
+		})
+
+		It("attaches the permissions boundary to every operator role - [id:ROSAENG-68179]",
+			labels.Critical, labels.Runtime.OCMResources, labels.Seaplane.Validated, func() {
+				operatorRolePrefix = helper.GenerateRandomName("oppb68179", 2)
+
+				By("Create operator roles with a valid permissions boundary")
+				_, err := ocmResourceService.CreateOperatorRoles(
+					"--oidc-config-id", oidcConfigID,
+					"--prefix", operatorRolePrefix,
+					"--permissions-boundary", permissionsBoundaryArn,
+					"--mode", "auto",
+					"-y",
+				)
+				Expect(err).To(BeNil())
+
+				defer func() {
+					By("Clean up the operator roles")
+					_, err := ocmResourceService.DeleteOperatorRoles(
+						"--prefix", operatorRolePrefix,
+						"--mode", "auto",
+						"-y",
+					)
+					Expect(err).To(BeNil())
+				}()
+
+				By("Verify the permissions boundary is attached to every operator role")
+				for _, roleName := range seaplane.OperatorRoleNames(operatorRolePrefix) {
+					role, err := awsClient.GetRole(roleName)
+					Expect(err).To(BeNil())
+					Expect(role.PermissionsBoundary).
+						ToNot(BeNil(), "role %s should have a permissions boundary", roleName)
+					Expect(aws.ToString(role.PermissionsBoundary.PermissionsBoundaryArn)).
+						To(Equal(permissionsBoundaryArn))
+				}
+			})
+
+		It("creates operator roles without a permissions boundary when the flag is omitted - [id:ROSAENG-68179]",
+			labels.High, labels.Runtime.OCMResources, labels.Seaplane.Validated, func() {
+				operatorRolePrefix = helper.GenerateRandomName("oppb68179", 2)
+
+				By("Create operator roles without specifying a permissions boundary")
+				_, err := ocmResourceService.CreateOperatorRoles(
+					"--oidc-config-id", oidcConfigID,
+					"--prefix", operatorRolePrefix,
+					"--mode", "auto",
+					"-y",
+				)
+				Expect(err).To(BeNil())
+
+				defer func() {
+					By("Clean up the operator roles")
+					_, err := ocmResourceService.DeleteOperatorRoles(
+						"--prefix", operatorRolePrefix,
+						"--mode", "auto",
+						"-y",
+					)
+					Expect(err).To(BeNil())
+				}()
+
+				By("Verify no operator role has a permissions boundary attached")
+				for _, roleName := range seaplane.OperatorRoleNames(operatorRolePrefix) {
+					role, err := awsClient.GetRole(roleName)
+					Expect(err).To(BeNil())
+					Expect(role.PermissionsBoundary).To(BeNil(), "role %s should not have a permissions boundary", roleName)
+				}
+			})
+
+		It("fails with an actionable error for an invalid permissions boundary ARN - [id:ROSAENG-68179]",
+			labels.Medium, labels.Runtime.Day1Negative, labels.Seaplane.Validated, func() {
+				operatorRolePrefix = helper.GenerateRandomName("oppb68179", 2)
+
+				By("Try to create operator roles with an invalid permissions boundary")
+				output, err := ocmResourceService.CreateOperatorRoles(
+					"--oidc-config-id", oidcConfigID,
+					"--prefix", operatorRolePrefix,
+					"--permissions-boundary", "not-an-arn",
+					"--mode", "auto",
+					"-y",
+				)
+				Expect(err).To(HaveOccurred())
+				Expect(output.String()).To(ContainSubstring("expected a valid policy ARN for permissions boundary"))
+
+				By("Verify no operator role was created")
+				for _, roleName := range seaplane.OperatorRoleNames(operatorRolePrefix) {
+					_, err := awsClient.GetRole(roleName)
+					Expect(err).To(HaveOccurred())
+				}
+			})
+	})
 
 var _ = Describe("create operator-roles forcely testing",
 	func() {
