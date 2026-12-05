@@ -18,50 +18,46 @@ import (
 
 // ClusterUpdateInput holds mutable inputs for Cluster update.
 type ClusterUpdateInput struct {
-	AdditionalTrustBundle          string `hfsdk:"spec.additionalTrustBundle"`
-	DeleteProtection               *bool  `hfsdk:"spec.deleteProtection"`
-	ExpirationTimestamp            string `hfsdk:"spec.expirationTimestamp"`
-	RoleARN                        string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.aws.roleARN"`
-	Platform                       string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.platform"`
-	ProvisionerConfigName          string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.name"`
-	Channel                        string `hfsdk:"spec.hostedCluster.channel"`
-	OidcProviders                  string `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
-	AuthenticationType             string `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
-	ComponentRoutes                string `hfsdk:"spec.hostedCluster.configuration.ingress.componentRoutes"`
-	ContainerLogMaxFiles           *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.containerLogMaxFiles"`
-	ContainerLogMaxSize            string `hfsdk:"spec.hostedCluster.configuration.kubelet.containerLogMaxSize"`
-	ImageGCHighThresholdPercent    *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.imageGCHighThresholdPercent"`
-	ImageGCLowThresholdPercent     *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.imageGCLowThresholdPercent"`
-	ImageMinimumGCAge              string `hfsdk:"spec.hostedCluster.configuration.kubelet.imageMinimumGCAge"`
-	MaxPods                        *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.maxPods"`
-	PodPidsLimit                   *int64 `hfsdk:"spec.hostedCluster.configuration.kubelet.podPidsLimit"`
-	RegistryBurst                  *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.registryBurst"`
-	RegistryPullQPS                *int32 `hfsdk:"spec.hostedCluster.configuration.kubelet.registryPullQPS"`
-	SerializeImagePulls            *bool  `hfsdk:"spec.hostedCluster.configuration.kubelet.serializeImagePulls"`
-	StreamingConnectionIdleTimeout string `hfsdk:"spec.hostedCluster.configuration.kubelet.streamingConnectionIdleTimeout"`
-	HttpProxy                      string `hfsdk:"spec.hostedCluster.configuration.proxy.httpProxy"`
-	HttpsProxy                     string `hfsdk:"spec.hostedCluster.configuration.proxy.httpsProxy"`
-	NoProxy                        string `hfsdk:"spec.hostedCluster.configuration.proxy.noProxy"`
-	SchedulerProfile               string `hfsdk:"spec.hostedCluster.configuration.scheduler.profile"`
-	ImageContentSources            string `hfsdk:"spec.hostedCluster.imageContentSources"`
-	AdditionalAllowedPrincipals    string `hfsdk:"spec.hostedCluster.platform.aws.additionalAllowedPrincipals"`
-	Filters                        string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.filters"`
-	EndpointAccess                 string `hfsdk:"spec.hostedCluster.platform.aws.endpointAccess"`
-	MultiArch                      *bool  `hfsdk:"spec.hostedCluster.platform.aws.multiArch"`
-	ControlPlaneOperatorARN        string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.controlPlaneOperatorARN"`
-	ImageRegistryARN               string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.imageRegistryARN"`
-	AwsRolesRefIngressARN          string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.ingressARN"`
-	KubeCloudControllerARN         string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.kubeCloudControllerARN"`
-	NetworkARN                     string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.networkARN"`
-	NodePoolManagementARN          string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.nodePoolManagementARN"`
-	StorageARN                     string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.storageARN"`
-	ServiceEndpoints               string `hfsdk:"spec.hostedCluster.platform.aws.serviceEndpoints"`
-	LocalZoneID                    string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.localZoneID"`
-	ControlPlaneARN                string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.controlPlaneARN"`
-	SharedVPCRolesRefIngressARN    string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.ingressARN"`
-	TerminationHandlerQueueURL     string `hfsdk:"spec.hostedCluster.platform.aws.terminationHandlerQueueURL"`
-	Properties                     string `hfsdk:"spec.properties"`
-	Tags                           string `hfsdk:"spec.tags"`
+	AdditionalTrustBundle       string `hfsdk:"spec.additionalTrustBundle"`
+	DeleteProtection            *bool  `hfsdk:"spec.deleteProtection"`
+	ExpirationTimestamp         string `hfsdk:"spec.expirationTimestamp"`
+	RoleARN                     string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.aws.roleARN"`
+	ClientID                    string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.azure.clientID"`
+	Platform                    string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.karpenter.platform"`
+	ProvisionerConfigName       string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.name"`
+	KubeClientBurst             *int32 `hfsdk:"spec.hostedCluster.autoscaling.kubeClientBurst"`
+	KubeClientQPS               *int32 `hfsdk:"spec.hostedCluster.autoscaling.kubeClientQPS"`
+	Channel                     string `hfsdk:"spec.hostedCluster.channel"`
+	OidcProviders               string `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
+	AuthenticationType          string `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
+	AllowedRegistriesForImport  string `hfsdk:"spec.hostedCluster.configuration.image.allowedRegistriesForImport"`
+	AllowedRegistries           string `hfsdk:"spec.hostedCluster.configuration.image.registrySources.allowedRegistries"`
+	BlockedRegistries           string `hfsdk:"spec.hostedCluster.configuration.image.registrySources.blockedRegistries"`
+	InsecureRegistries          string `hfsdk:"spec.hostedCluster.configuration.image.registrySources.insecureRegistries"`
+	ComponentRoutes             string `hfsdk:"spec.hostedCluster.configuration.ingress.componentRoutes"`
+	HttpProxy                   string `hfsdk:"spec.hostedCluster.configuration.proxy.httpProxy"`
+	HttpsProxy                  string `hfsdk:"spec.hostedCluster.configuration.proxy.httpsProxy"`
+	NoProxy                     string `hfsdk:"spec.hostedCluster.configuration.proxy.noProxy"`
+	SchedulerProfile            string `hfsdk:"spec.hostedCluster.configuration.scheduler.profile"`
+	AdditionalAllowedPrincipals string `hfsdk:"spec.hostedCluster.platform.aws.additionalAllowedPrincipals"`
+	Filters                     string `hfsdk:"spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.filters"`
+	EndpointAccess              string `hfsdk:"spec.hostedCluster.platform.aws.endpointAccess"`
+	MultiArch                   *bool  `hfsdk:"spec.hostedCluster.platform.aws.multiArch"`
+	ControlPlaneOperatorARN     string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.controlPlaneOperatorARN"`
+	ImageRegistryARN            string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.imageRegistryARN"`
+	AwsRolesRefIngressARN       string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.ingressARN"`
+	KubeCloudControllerARN      string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.kubeCloudControllerARN"`
+	NetworkARN                  string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.networkARN"`
+	NodePoolManagementARN       string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.nodePoolManagementARN"`
+	StorageARN                  string `hfsdk:"spec.hostedCluster.platform.aws.rolesRef.storageARN"`
+	ServiceEndpoints            string `hfsdk:"spec.hostedCluster.platform.aws.serviceEndpoints"`
+	LocalZoneID                 string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.localZoneID"`
+	ControlPlaneARN             string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.controlPlaneARN"`
+	SharedVPCRolesRefIngressARN string `hfsdk:"spec.hostedCluster.platform.aws.sharedVPC.rolesRef.ingressARN"`
+	TerminationHandlerQueueURL  string `hfsdk:"spec.hostedCluster.platform.aws.terminationHandlerQueueURL"`
+	Properties                  string `hfsdk:"spec.properties"`
+	RegistryAdditionalTrustedCA string `hfsdk:"spec.registryAdditionalTrustedCA"`
+	Tags                        string `hfsdk:"spec.tags"`
 }
 
 // ClusterUpdatePlatformAPIFlags lists the cobra flag names registered by
@@ -74,23 +70,15 @@ var ClusterUpdatePlatformAPIFlags = []string{
 	"platform",
 	"provisioner-config-name",
 	"channel",
+	"registry-config-allowed-registries-for-import",
+	"registry-config-allowed-registries",
+	"registry-config-blocked-registries",
+	"registry-config-insecure-registries",
 	"component-routes",
-	"container-log-max-files",
-	"container-log-max-size",
-	"image-gc-high-threshold-percent",
-	"image-gc-low-threshold-percent",
-	"image-minimum-gc-age",
-	"max-pods",
-	"pod-pids-limit",
-	"registry-burst",
-	"registry-pull-qps",
-	"serialize-image-pulls",
-	"streaming-connection-idle-timeout",
 	"http-proxy",
 	"https-proxy",
 	"no-proxy",
 	"scheduler-profile",
-	"image-content-sources",
 	"additional-allowed-principals",
 	"filters",
 	"endpoint-access",
@@ -108,6 +96,7 @@ var ClusterUpdatePlatformAPIFlags = []string{
 	"shared-vpc-roles-ref-ingress-arn",
 	"termination-handler-queue-url",
 	"properties",
+	"registry-config-additional-trusted-ca",
 	"tags",
 }
 
@@ -126,42 +115,19 @@ func RegisterClusterUpdateFlags(cmd *cobra.Command, input *ClusterUpdateInput) {
 	registerIfNew(f, "platform", func() { f.StringVar(&input.Platform, "platform", "", "") })
 	registerIfNew(f, "provisioner-config-name", func() { f.StringVar(&input.ProvisionerConfigName, "provisioner-config-name", "", "") })
 	registerIfNew(f, "channel", func() { f.StringVar(&input.Channel, "channel", "", "") })
+	registerIfNew(f, "registry-config-allowed-registries-for-import", func() {
+		f.StringVar(&input.AllowedRegistriesForImport, "registry-config-allowed-registries-for-import", "", "")
+	})
+	registerIfNew(f, "registry-config-allowed-registries", func() { f.StringVar(&input.AllowedRegistries, "registry-config-allowed-registries", "", "") })
+	registerIfNew(f, "registry-config-blocked-registries", func() { f.StringVar(&input.BlockedRegistries, "registry-config-blocked-registries", "", "") })
+	registerIfNew(f, "registry-config-insecure-registries", func() { f.StringVar(&input.InsecureRegistries, "registry-config-insecure-registries", "", "") })
 	registerIfNew(f, "component-routes", func() { f.StringVar(&input.ComponentRoutes, "component-routes", "", "") })
-	registerIfNew(f, "container-log-max-files", func() {
-		input.ContainerLogMaxFiles = new(int32)
-		f.Int32Var(input.ContainerLogMaxFiles, "container-log-max-files", 0, "")
-	})
-	registerIfNew(f, "container-log-max-size", func() { f.StringVar(&input.ContainerLogMaxSize, "container-log-max-size", "", "") })
-	registerIfNew(f, "image-gc-high-threshold-percent", func() {
-		input.ImageGCHighThresholdPercent = new(int32)
-		f.Int32Var(input.ImageGCHighThresholdPercent, "image-gc-high-threshold-percent", 0, "")
-	})
-	registerIfNew(f, "image-gc-low-threshold-percent", func() {
-		input.ImageGCLowThresholdPercent = new(int32)
-		f.Int32Var(input.ImageGCLowThresholdPercent, "image-gc-low-threshold-percent", 0, "")
-	})
-	registerIfNew(f, "image-minimum-gc-age", func() { f.StringVar(&input.ImageMinimumGCAge, "image-minimum-gc-age", "", "") })
-	registerIfNew(f, "max-pods", func() { input.MaxPods = new(int32); f.Int32Var(input.MaxPods, "max-pods", 0, "") })
-	registerIfNew(f, "pod-pids-limit", func() { input.PodPidsLimit = new(int64); f.Int64Var(input.PodPidsLimit, "pod-pids-limit", 0, "") })
-	registerIfNew(f, "registry-burst", func() { input.RegistryBurst = new(int32); f.Int32Var(input.RegistryBurst, "registry-burst", 0, "") })
-	registerIfNew(f, "registry-pull-qps", func() {
-		input.RegistryPullQPS = new(int32)
-		f.Int32Var(input.RegistryPullQPS, "registry-pull-qps", 0, "")
-	})
-	registerIfNew(f, "serialize-image-pulls", func() {
-		input.SerializeImagePulls = new(bool)
-		f.BoolVar(input.SerializeImagePulls, "serialize-image-pulls", false, "")
-	})
-	registerIfNew(f, "streaming-connection-idle-timeout", func() {
-		f.StringVar(&input.StreamingConnectionIdleTimeout, "streaming-connection-idle-timeout", "", "")
-	})
 	registerIfNew(f, "http-proxy", func() { f.StringVar(&input.HttpProxy, "http-proxy", "", "") })
 	registerIfNew(f, "https-proxy", func() { f.StringVar(&input.HttpsProxy, "https-proxy", "", "") })
 	registerIfNew(f, "no-proxy", func() { f.StringVar(&input.NoProxy, "no-proxy", "", "") })
 	registerIfNew(f, "scheduler-profile", func() {
 		f.StringVar(&input.SchedulerProfile, "scheduler-profile", "", "Scheduler profile. Valid values are LowNodeUtilization, HighNodeUtilization, and NoScoring.")
 	})
-	registerIfNew(f, "image-content-sources", func() { f.StringVar(&input.ImageContentSources, "image-content-sources", "", "") })
 	registerIfNew(f, "additional-allowed-principals", func() { f.StringVar(&input.AdditionalAllowedPrincipals, "additional-allowed-principals", "", "") })
 	registerIfNew(f, "filters", func() { f.StringVar(&input.Filters, "filters", "", "") })
 	registerIfNew(f, "endpoint-access", func() { f.StringVar(&input.EndpointAccess, "endpoint-access", "", "") })
@@ -179,6 +145,9 @@ func RegisterClusterUpdateFlags(cmd *cobra.Command, input *ClusterUpdateInput) {
 	registerIfNew(f, "shared-vpc-roles-ref-ingress-arn", func() { f.StringVar(&input.SharedVPCRolesRefIngressARN, "shared-vpc-roles-ref-ingress-arn", "", "") })
 	registerIfNew(f, "termination-handler-queue-url", func() { f.StringVar(&input.TerminationHandlerQueueURL, "termination-handler-queue-url", "", "") })
 	registerIfNew(f, "properties", func() { f.StringVar(&input.Properties, "properties", "", "") })
+	registerIfNew(f, "registry-config-additional-trusted-ca", func() {
+		f.StringVar(&input.RegistryAdditionalTrustedCA, "registry-config-additional-trusted-ca", "", "")
+	})
 	registerIfNew(f, "tags", func() {
 		f.StringVar(&input.Tags, "tags", "", "Apply user defined tags to all resources created by ROSA in AWS. Tags are comma separated, for example: 'key value, foo bar'. Keys or values with spaces use double quotes; quote the whole flag for your shell (bash/zsh/PowerShell: --tags '\"Cost Center\":\"Finance Team\"'; Windows cmd.exe: --tags \"\"\"Cost Center\"\":\"\"Finance Team\"\"\"). Empty values (key:) are supported for ROSA Classic only, not for Hosted Control Plane.")
 	})
@@ -216,38 +185,6 @@ func normalizeClusterUpdateInput(cmd *cobra.Command, input *ClusterUpdateInput) 
 	if cmd.Flags().Lookup("delete-protection") != nil && !cmd.Flag("delete-protection").Changed &&
 		input.DeleteProtection != nil {
 		input.DeleteProtection = nil
-	}
-	if cmd.Flags().Lookup("container-log-max-files") != nil && !cmd.Flag("container-log-max-files").Changed &&
-		input.ContainerLogMaxFiles != nil {
-		input.ContainerLogMaxFiles = nil
-	}
-	if cmd.Flags().Lookup("image-gc-high-threshold-percent") != nil && !cmd.Flag("image-gc-high-threshold-percent").Changed &&
-		input.ImageGCHighThresholdPercent != nil {
-		input.ImageGCHighThresholdPercent = nil
-	}
-	if cmd.Flags().Lookup("image-gc-low-threshold-percent") != nil && !cmd.Flag("image-gc-low-threshold-percent").Changed &&
-		input.ImageGCLowThresholdPercent != nil {
-		input.ImageGCLowThresholdPercent = nil
-	}
-	if cmd.Flags().Lookup("max-pods") != nil && !cmd.Flag("max-pods").Changed &&
-		input.MaxPods != nil {
-		input.MaxPods = nil
-	}
-	if cmd.Flags().Lookup("pod-pids-limit") != nil && !cmd.Flag("pod-pids-limit").Changed &&
-		input.PodPidsLimit != nil {
-		input.PodPidsLimit = nil
-	}
-	if cmd.Flags().Lookup("registry-burst") != nil && !cmd.Flag("registry-burst").Changed &&
-		input.RegistryBurst != nil {
-		input.RegistryBurst = nil
-	}
-	if cmd.Flags().Lookup("registry-pull-qps") != nil && !cmd.Flag("registry-pull-qps").Changed &&
-		input.RegistryPullQPS != nil {
-		input.RegistryPullQPS = nil
-	}
-	if cmd.Flags().Lookup("serialize-image-pulls") != nil && !cmd.Flag("serialize-image-pulls").Changed &&
-		input.SerializeImagePulls != nil {
-		input.SerializeImagePulls = nil
 	}
 	if cmd.Flags().Lookup("multi-arch") != nil && !cmd.Flag("multi-arch").Changed &&
 		input.MultiArch != nil {
@@ -288,6 +225,13 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 	} else if !pathbind.IsUnset(input.RoleARN) {
 		after.RoleARN = input.RoleARN
 	}
+	if flagChanged(cmd, "") && pathbind.IsUnset(input.ClientID) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.autoNode.provisionerConfig.karpenter.azure.clientID")
+	} else if !pathbind.IsUnset(expanded.ClientID) {
+		after.ClientID = expanded.ClientID
+	} else if !pathbind.IsUnset(input.ClientID) {
+		after.ClientID = input.ClientID
+	}
 	if flagChanged(cmd, "platform") && pathbind.IsUnset(input.Platform) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.autoNode.provisionerConfig.karpenter.platform")
 	} else if !pathbind.IsUnset(expanded.Platform) {
@@ -301,6 +245,20 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 		after.ProvisionerConfigName = expanded.ProvisionerConfigName
 	} else if !pathbind.IsUnset(input.ProvisionerConfigName) {
 		after.ProvisionerConfigName = input.ProvisionerConfigName
+	}
+	if flagChanged(cmd, "") && pathbind.IsUnset(input.KubeClientBurst) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.autoscaling.kubeClientBurst")
+	} else if !pathbind.IsUnset(expanded.KubeClientBurst) {
+		after.KubeClientBurst = expanded.KubeClientBurst
+	} else if !pathbind.IsUnset(input.KubeClientBurst) {
+		after.KubeClientBurst = input.KubeClientBurst
+	}
+	if flagChanged(cmd, "") && pathbind.IsUnset(input.KubeClientQPS) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.autoscaling.kubeClientQPS")
+	} else if !pathbind.IsUnset(expanded.KubeClientQPS) {
+		after.KubeClientQPS = expanded.KubeClientQPS
+	} else if !pathbind.IsUnset(input.KubeClientQPS) {
+		after.KubeClientQPS = input.KubeClientQPS
 	}
 	if flagChanged(cmd, "channel") && pathbind.IsUnset(input.Channel) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.channel")
@@ -323,89 +281,40 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 	} else if !pathbind.IsUnset(input.AuthenticationType) {
 		after.AuthenticationType = input.AuthenticationType
 	}
+	if flagChanged(cmd, "registry-config-allowed-registries-for-import") && pathbind.IsUnset(input.AllowedRegistriesForImport) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.image.allowedRegistriesForImport")
+	} else if !pathbind.IsUnset(expanded.AllowedRegistriesForImport) {
+		after.AllowedRegistriesForImport = expanded.AllowedRegistriesForImport
+	} else if !pathbind.IsUnset(input.AllowedRegistriesForImport) {
+		after.AllowedRegistriesForImport = input.AllowedRegistriesForImport
+	}
+	if flagChanged(cmd, "registry-config-allowed-registries") && pathbind.IsUnset(input.AllowedRegistries) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.image.registrySources.allowedRegistries")
+	} else if !pathbind.IsUnset(expanded.AllowedRegistries) {
+		after.AllowedRegistries = expanded.AllowedRegistries
+	} else if !pathbind.IsUnset(input.AllowedRegistries) {
+		after.AllowedRegistries = input.AllowedRegistries
+	}
+	if flagChanged(cmd, "registry-config-blocked-registries") && pathbind.IsUnset(input.BlockedRegistries) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.image.registrySources.blockedRegistries")
+	} else if !pathbind.IsUnset(expanded.BlockedRegistries) {
+		after.BlockedRegistries = expanded.BlockedRegistries
+	} else if !pathbind.IsUnset(input.BlockedRegistries) {
+		after.BlockedRegistries = input.BlockedRegistries
+	}
+	if flagChanged(cmd, "registry-config-insecure-registries") && pathbind.IsUnset(input.InsecureRegistries) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.image.registrySources.insecureRegistries")
+	} else if !pathbind.IsUnset(expanded.InsecureRegistries) {
+		after.InsecureRegistries = expanded.InsecureRegistries
+	} else if !pathbind.IsUnset(input.InsecureRegistries) {
+		after.InsecureRegistries = input.InsecureRegistries
+	}
 	if flagChanged(cmd, "component-routes") && pathbind.IsUnset(input.ComponentRoutes) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.ingress.componentRoutes")
 	} else if !pathbind.IsUnset(expanded.ComponentRoutes) {
 		after.ComponentRoutes = expanded.ComponentRoutes
 	} else if !pathbind.IsUnset(input.ComponentRoutes) {
 		after.ComponentRoutes = input.ComponentRoutes
-	}
-	if flagChanged(cmd, "container-log-max-files") && pathbind.IsUnset(input.ContainerLogMaxFiles) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.containerLogMaxFiles")
-	} else if !pathbind.IsUnset(expanded.ContainerLogMaxFiles) {
-		after.ContainerLogMaxFiles = expanded.ContainerLogMaxFiles
-	} else if !pathbind.IsUnset(input.ContainerLogMaxFiles) {
-		after.ContainerLogMaxFiles = input.ContainerLogMaxFiles
-	}
-	if flagChanged(cmd, "container-log-max-size") && pathbind.IsUnset(input.ContainerLogMaxSize) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.containerLogMaxSize")
-	} else if !pathbind.IsUnset(expanded.ContainerLogMaxSize) {
-		after.ContainerLogMaxSize = expanded.ContainerLogMaxSize
-	} else if !pathbind.IsUnset(input.ContainerLogMaxSize) {
-		after.ContainerLogMaxSize = input.ContainerLogMaxSize
-	}
-	if flagChanged(cmd, "image-gc-high-threshold-percent") && pathbind.IsUnset(input.ImageGCHighThresholdPercent) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.imageGCHighThresholdPercent")
-	} else if !pathbind.IsUnset(expanded.ImageGCHighThresholdPercent) {
-		after.ImageGCHighThresholdPercent = expanded.ImageGCHighThresholdPercent
-	} else if !pathbind.IsUnset(input.ImageGCHighThresholdPercent) {
-		after.ImageGCHighThresholdPercent = input.ImageGCHighThresholdPercent
-	}
-	if flagChanged(cmd, "image-gc-low-threshold-percent") && pathbind.IsUnset(input.ImageGCLowThresholdPercent) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.imageGCLowThresholdPercent")
-	} else if !pathbind.IsUnset(expanded.ImageGCLowThresholdPercent) {
-		after.ImageGCLowThresholdPercent = expanded.ImageGCLowThresholdPercent
-	} else if !pathbind.IsUnset(input.ImageGCLowThresholdPercent) {
-		after.ImageGCLowThresholdPercent = input.ImageGCLowThresholdPercent
-	}
-	if flagChanged(cmd, "image-minimum-gc-age") && pathbind.IsUnset(input.ImageMinimumGCAge) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.imageMinimumGCAge")
-	} else if !pathbind.IsUnset(expanded.ImageMinimumGCAge) {
-		after.ImageMinimumGCAge = expanded.ImageMinimumGCAge
-	} else if !pathbind.IsUnset(input.ImageMinimumGCAge) {
-		after.ImageMinimumGCAge = input.ImageMinimumGCAge
-	}
-	if flagChanged(cmd, "max-pods") && pathbind.IsUnset(input.MaxPods) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.maxPods")
-	} else if !pathbind.IsUnset(expanded.MaxPods) {
-		after.MaxPods = expanded.MaxPods
-	} else if !pathbind.IsUnset(input.MaxPods) {
-		after.MaxPods = input.MaxPods
-	}
-	if flagChanged(cmd, "pod-pids-limit") && pathbind.IsUnset(input.PodPidsLimit) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.podPidsLimit")
-	} else if !pathbind.IsUnset(expanded.PodPidsLimit) {
-		after.PodPidsLimit = expanded.PodPidsLimit
-	} else if !pathbind.IsUnset(input.PodPidsLimit) {
-		after.PodPidsLimit = input.PodPidsLimit
-	}
-	if flagChanged(cmd, "registry-burst") && pathbind.IsUnset(input.RegistryBurst) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.registryBurst")
-	} else if !pathbind.IsUnset(expanded.RegistryBurst) {
-		after.RegistryBurst = expanded.RegistryBurst
-	} else if !pathbind.IsUnset(input.RegistryBurst) {
-		after.RegistryBurst = input.RegistryBurst
-	}
-	if flagChanged(cmd, "registry-pull-qps") && pathbind.IsUnset(input.RegistryPullQPS) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.registryPullQPS")
-	} else if !pathbind.IsUnset(expanded.RegistryPullQPS) {
-		after.RegistryPullQPS = expanded.RegistryPullQPS
-	} else if !pathbind.IsUnset(input.RegistryPullQPS) {
-		after.RegistryPullQPS = input.RegistryPullQPS
-	}
-	if flagChanged(cmd, "serialize-image-pulls") && pathbind.IsUnset(input.SerializeImagePulls) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.serializeImagePulls")
-	} else if !pathbind.IsUnset(expanded.SerializeImagePulls) {
-		after.SerializeImagePulls = expanded.SerializeImagePulls
-	} else if !pathbind.IsUnset(input.SerializeImagePulls) {
-		after.SerializeImagePulls = input.SerializeImagePulls
-	}
-	if flagChanged(cmd, "streaming-connection-idle-timeout") && pathbind.IsUnset(input.StreamingConnectionIdleTimeout) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.kubelet.streamingConnectionIdleTimeout")
-	} else if !pathbind.IsUnset(expanded.StreamingConnectionIdleTimeout) {
-		after.StreamingConnectionIdleTimeout = expanded.StreamingConnectionIdleTimeout
-	} else if !pathbind.IsUnset(input.StreamingConnectionIdleTimeout) {
-		after.StreamingConnectionIdleTimeout = input.StreamingConnectionIdleTimeout
 	}
 	if flagChanged(cmd, "http-proxy") && pathbind.IsUnset(input.HttpProxy) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.proxy.httpProxy")
@@ -434,13 +343,6 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 		after.SchedulerProfile = expanded.SchedulerProfile
 	} else if !pathbind.IsUnset(input.SchedulerProfile) {
 		after.SchedulerProfile = input.SchedulerProfile
-	}
-	if flagChanged(cmd, "image-content-sources") && pathbind.IsUnset(input.ImageContentSources) {
-		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.imageContentSources")
-	} else if !pathbind.IsUnset(expanded.ImageContentSources) {
-		after.ImageContentSources = expanded.ImageContentSources
-	} else if !pathbind.IsUnset(input.ImageContentSources) {
-		after.ImageContentSources = input.ImageContentSources
 	}
 	if flagChanged(cmd, "additional-allowed-principals") && pathbind.IsUnset(input.AdditionalAllowedPrincipals) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.platform.aws.additionalAllowedPrincipals")
@@ -560,6 +462,13 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 		after.Properties = expanded.Properties
 	} else if !pathbind.IsUnset(input.Properties) {
 		after.Properties = input.Properties
+	}
+	if flagChanged(cmd, "registry-config-additional-trusted-ca") && pathbind.IsUnset(input.RegistryAdditionalTrustedCA) {
+		return after, fmt.Errorf("field %s cannot be reset", "spec.registryAdditionalTrustedCA")
+	} else if !pathbind.IsUnset(expanded.RegistryAdditionalTrustedCA) {
+		after.RegistryAdditionalTrustedCA = expanded.RegistryAdditionalTrustedCA
+	} else if !pathbind.IsUnset(input.RegistryAdditionalTrustedCA) {
+		after.RegistryAdditionalTrustedCA = input.RegistryAdditionalTrustedCA
 	}
 	if flagChanged(cmd, "tags") && pathbind.IsUnset(input.Tags) {
 		after.Tags = input.Tags
