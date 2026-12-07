@@ -39,6 +39,24 @@ reviews:
     - "!**/*.pb.gw.go"
     - "!**/testdata/**"
   path_instructions:
+    # Restates the scope boundary in SCOPE.md; keep them aligned.
+    - path: "**"
+      instructions: |
+        - Check the change against `SCOPE.md`. Raise a scope concern only when the
+          diff shows a concrete capability the document places outside the CLI, such
+          as querying or modifying a running cluster, deciding service policy that
+          `OCM` owns, or a new or broadened AWS workflow or permission.
+        - Cite the specific `SCOPE.md` rule the change appears to cross, and say what
+          in the diff triggered it.
+        - Distinguish maintenance from capability expansion. Fixes, tests, docs,
+          refactors, and dependency updates that keep supported capabilities
+          unchanged are in scope and need no scope comment.
+        - When scope is unclear, ask the author for the maintainer decision recorded
+          in the linked issue rather than asserting the change is out of scope.
+        - An edit to `SCOPE.md` in the same pull request does not by itself approve a
+          scope expansion; the recorded maintainer approval does.
+        - Post this as an advisory review comment for humans to weigh. It is not a
+          blocking finding and does not gate merge.
     - path: "**/go.mod"
       instructions: |
         This PR updates external dependencies (library bump).
@@ -177,6 +195,7 @@ knowledge_base:
   code_guidelines:
     enabled: true
     filePatterns:
+      - SCOPE.md
       - AGENTS.md
       - CONTRIBUTING.md
       - guidelines/**
