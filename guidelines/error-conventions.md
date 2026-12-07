@@ -312,12 +312,15 @@ return fmt.Errorf("failed to authenticate with token %s: %w", token, err)
 
 ### Reporter for recoverable messages
 
-Use `reporter.Infof` and `reporter.Debugf` in the CLI layer for progress
-messages, warnings, and output meant for the person running the command,
-including `--debug`-gated detail they can choose to see:
+Use `reporter.Infof` in the CLI layer for progress and final-result
+messages, `reporter.Warnf` for non-blocking warnings, and `reporter.Debugf`
+for `--debug`-gated detail the person running the command can choose to
+see. See [message-taxonomy.md](message-taxonomy.md) for the full category
+breakdown and which layer owns each:
 
 ```go
 r.Reporter.Infof("Created IAM role '%s' with ARN '%s'", result.RoleName, result.RoleARN)
+r.Reporter.Warnf("Policy '%s' is already attached to role '%s'; skipping", policyARN, result.RoleName)
 r.Reporter.Debugf("Trust policy attached for OIDC provider '%s'", req.OIDCProviderARN)
 ```
 

@@ -248,11 +248,16 @@ The existing `r.Reporter.Infof(...)` calls immediately after this are
 untouched. The person running the command sees exactly the same output as
 before. On a normal run, `NewRuntime` builds the structured logger around
 `io.Discard`, so none of the `DebugContext`/`InfoContext` calls below write
-anywhere. With `--debug`, the structured logger writes to `stderr`
-alongside `reporter`'s `Debugf` output, so the person running the command
-with `--debug` sees both: `reporter`'s plain text debug lines on `stderr`,
-and this workflow's structured records (`role`, `roleArn`, `policyArn`
-fields and the rest) also on `stderr`, interleaved.
+anywhere. With `--debug`, the structured logger writes to `stderr`, while
+`reporter.Debugf` (`pkg/reporter/reporter.go`) delegates to `Infof` and
+therefore writes to `stdout`, the same stream `Infof` uses. The person
+running the command with `--debug` sees both on separate streams:
+`reporter`'s plain text debug lines on `stdout`, and this workflow's
+structured records (`role`, `roleArn`, `policyArn` fields and the rest) on
+`stderr`. Separate streams doesn't guarantee separate display: when stdout
+and stderr share a destination (a terminal, or `2>&1` redirection), the two
+can still interleave line by line, since neither stream synchronizes with
+the other.
 
 Inside `pkg/iamserviceaccount/create.go`, `Service.CreateIAMServiceAccount`
 retrieves the logger from `ctx` and emits structured records at each phase,
