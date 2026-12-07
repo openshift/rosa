@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796321832 AS builder
+FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796645263 AS builder
 WORKDIR /rosa
 USER root
 COPY . .
