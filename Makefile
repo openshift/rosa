@@ -31,8 +31,6 @@ export GO111MODULE=on
 # Default to the public proxy, but keep a GOPROXY from the environment (e.g. the
 # offline module proxy that Konflux prefetching injects into hermetic builds).
 export GOPROXY ?= https://proxy.golang.org
-# Use Go's documented toolchain switching, since some repackaged toolchains default to local-only.
-export GOTOOLCHAIN=auto
 # Let the selected Go binary provide its own GOROOT to avoid mixed-toolchain builds.
 unexport GOROOT
 # Use the selected toolchain binary for Bingo-managed tool builds.

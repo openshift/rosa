@@ -2,6 +2,7 @@
 # Source is copied at image build (ci-operator builds this image from the PR tree).
 # Custom images with from: rosa-clients do not clone again unless clone: true.
 FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796321832
+ENV GOTOOLCHAIN=local
 USER root
 WORKDIR /opt/app-root/src
 RUN dnf install -y --setopt=install_weak_deps=False --nodocs jq && \
@@ -23,5 +24,5 @@ ENV HOME="/opt/app-root/src" \
 # download the module graph again. A toolchain switch also writes $GOPATH
 # (sumdb cache) and $HOME/.config as root, so keep HOME group-writable too,
 # otherwise the Prow UID cannot create $GOPATH/bin for bingo tools.
-RUN GOTOOLCHAIN=auto go mod download && \
+RUN go mod download && \
     chmod -R g+rwX /tmp/gomodcache /opt/app-root/src
