@@ -5,8 +5,24 @@ OpenShift Service on AWS (ROSA). Start here, then read the documents that
 match the change. Shared guidance is tool agnostic and lives in `guidelines/`.
 `CLAUDE.md` and `GEMINI.md` point here.
 
+## Preflight: Check Scope First
+
+**Before planning or implementing any change, read [SCOPE.md](SCOPE.md) and apply it to
+the requested work.** It defines what the ROSA CLI is for, the AWS boundary, and what
+belongs in other tools.
+
+- If the fit is unclear, ask in an issue before writing code.
+- Do not implement a capability outside the documented scope unless the ROSA CLI
+  maintainers have explicitly approved it in that issue. Record that approval in the
+  issue; an accompanying edit to `SCOPE.md` is not approval on its own.
+- Routine fixes, tests, documentation updates, and refactors that preserve supported
+  capabilities do not need separate scope approval.
+
+Only after the change is in scope, continue with the guidance below.
+
 | When working on | Read |
 |-----------------|------|
+| Whether the work belongs in this CLI at all | [Scope and principles](SCOPE.md) — read this first |
 | Repository layout, CLI/core boundaries, or migration | [Architecture](guidelines/ARCHITECTURE.md); [package classification](guidelines/refactor/pkg-architecture.md) for `pkg/` refactors |
 | Cobra commands, flags, prompts, output, or Platform API dispatch | [Command guidelines](guidelines/command-guidelines.md) |
 | Reusable `pkg/` workflows, Request/Result types, or validation | [Workflow conventions](guidelines/workflow-conventions.md) |
@@ -25,6 +41,7 @@ match the change. Shared guidance is tool agnostic and lives in `guidelines/`.
 
 ## Repository Scope
 
+- [`SCOPE.md`](SCOPE.md) is the authoritative statement of what this CLI is for and how its scope changes. The points below summarize how to work inside it.
 - `openshift/rosa` is the ROSA CLI: a public-facing Go CLI for managing Red Hat OpenShift Service on AWS (ROSA).
 - This repository ships frequently and supports real customer workflows. Be conservative. Small mistakes can break release builds, presubmits, E2E flows, or user-facing command behavior.
 - The human submitter owns every change. Agents are helpers, not decision makers.
@@ -33,6 +50,8 @@ match the change. Shared guidance is tool agnostic and lives in `guidelines/`.
 
 ## Key Reference Files
 
+- `SCOPE.md`
+  - What the ROSA CLI is for, its design principles, the in-scope and out-of-scope areas, the AWS prerequisite and provisioning boundary, and how a scope change is proposed and approved.
 - `CONTRIBUTING.md`
   - Contributor workflow, hook installation, required local checks, commit format, and CI expectations.
 - `Makefile`
@@ -228,6 +247,8 @@ Cross-check the docs when the change involves:
 
 ## Agent-Facing File Layout
 
+- `SCOPE.md`
+  - Scope and principles for the CLI. Read before planning or implementing any change.
 - `AGENTS.md`
   - Central repo-local guidance for agents in this repository.
 - `CONTRIBUTING.md`
