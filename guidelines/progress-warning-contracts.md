@@ -22,10 +22,12 @@ narration of its steps (see
 Before this contract, a workflow had no way to report "ensured role 'x'"
 the moment it happened, other than violating
 [ARCHITECTURE.md's boundary rules](ARCHITECTURE.md#boundary-rules) and
-calling `reporter.Infof` directly from `pkg/` (the kind of legacy call
-`pkg/ocm/clusters.go` makes today, flagged in
-[ARCHITECTURE.md's "Current State"](ARCHITECTURE.md#current-state) as a
-violation new code must not repeat).
+calling `reporter.Infof` directly from `pkg/` (the kind of legacy CLI
+dependency `pkg/ocm/clusters.go` still has today, the pattern
+[ARCHITECTURE.md's "Current State"](ARCHITECTURE.md#current-state) describes
+as not yet migrated, and that
+[ARCHITECTURE.md's "Migration Guidelines"](ARCHITECTURE.md#migration-guidelines)
+says new `pkg/` functions must not introduce).
 
 `pkg/status.Observer` closes that gap without creating a new exception to
 the boundary rules. A workflow never writes anywhere. It calls a plain Go
@@ -63,7 +65,7 @@ type Observer interface {
 }
 
 // Discard is an Observer that ignores every event.
-var Discard Observer = discardObserver{}
+var Discard Observer = FuncObserver{}
 
 // FuncObserver adapts two plain functions into an Observer.
 type FuncObserver struct {
@@ -108,11 +110,19 @@ reported through `Observer`.
 A workflow that calls `observer.Warn(w)` for a condition must also append
 that same `w` to its `Result`'s warnings field. `Observer` is a
 notification side-channel. `Result` stays the single source of truth for
-`--output json/yaml`. This is what makes "event delivery does not alter
-machine-readable output" true by construction: a caller that passes
-`status.Discard` and a caller that renders every event end up with
-byte-identical `--output json` output, because that output is always built
-from `Result`, never from anything `Observer` received.
+`--output json/yaml`. This is what makes the `--output json`/`--output
+yaml` *payload* identical regardless of which `Observer` was wired up, true
+by construction: `output.Print(result)` is always built from `Result`,
+never from anything `Observer` received, whether the caller passed
+`status.Discard` or an `Observer` that renders every event. That does not
+by itself guarantee an identical byte stream on `stdout`/`stderr`: an
+`Observer` that renders through `reporter.NewObserver(r.Reporter)`
+unconditionally would still print `Progress`/`Warn` text ahead of the
+JSON/YAML result. Getting that stream byte-identical too, not just the
+payload, is the CLI adapter's job: see
+[The CLI-Side Adapter](#the-cli-side-adapter) below for the
+`roleReporter`/`discardReporter{}` pattern that suppresses `Observer`
+rendering under `--output json/yaml`.
 
 ```go
 // Illustrative: no workflow does this yet (see "Representative Workflow"
@@ -213,10 +223,18 @@ func NewObserver(r Logger) status.Observer {
 }
 ```
 
-`Progress` becomes `Infof` (stdout). `Warn` becomes `Warnf` (stderr, and
-auto-reformatted as JSON under `--output json/yaml` the same way any other
-`Warnf` call is, per
-[message-taxonomy.md](message-taxonomy.md#machine-readable-output-is-not-built-from-console-messages)).
+`Progress` becomes `Infof` (stdout). `Warn` becomes `Warnf` (stderr), with
+the same output-mode behavior as any other call on the `Logger` passed in:
+a plain `r.Reporter` (`StructuredReporter`-wrapped by `NewRuntime()`) would
+reformat it as `{"warning": "..."}` under `--output json/yaml`, per
+[message-taxonomy.md](message-taxonomy.md#machine-readable-output-is-not-built-from-console-messages).
+That would be redundant with the same warning already required to be on
+`Result.Warnings` (see above), which is why, exactly like `Progress`, a
+command should pass the same output-mode-aware `Logger` it uses for
+everything else reached through `rolebridge` (see the `roleReporter` swap
+to `discardReporter{}` under `--output json/yaml` in the Representative
+Workflow below), so an `Observer`-rendered warning is fully suppressed in
+that mode and `Result.Warnings` stays the single machine-readable source.
 `Code` is not rendered to the terminal. It exists for a future non-CLI
 consumer (a TUI, a REST API) that would implement its own `Observer` and
 switch on `Code` instead of parsing `Message`. No such consumer exists yet,
@@ -241,7 +259,7 @@ for _, policyARN := range req.PolicyARNs {
     }
     observer.Progress(status.ProgressEvent{
         Code:    ProgressPolicyAttached,
-        Message: fmt.Sprintf("Attached policy '%s' to role '%s'", policyARN, roleName),
+        Message: fmt.Sprintf("Attached policy '%s' to role '%s' (%s)", policyARN, roleName, roleARN),
     })
 }
 ```
@@ -249,10 +267,22 @@ for _, policyARN := range req.PolicyARNs {
 `cmd/create/iamserviceaccount/cmd.go` wires the CLI-side adapter in:
 
 ```go
-adapter := rolebridge.New(r.AWSClient, r.Reporter)
-observer := reporter.NewObserver(r.Reporter)
+// roleReporter is r.Reporter, or a discardReporter{} under --output
+// json/yaml, so neither EnsureRole's legacy Infof call inside rolebridge
+// nor an observer.Progress event can print ahead of the JSON/YAML result.
+adapter := rolebridge.New(r.AWSClient, roleReporter)
+// AttachRolePolicy's own Infof call would duplicate observer.Progress's
+// ProgressPolicyAttached event for the same step, so it always gets a
+// discard reporter instead, regardless of output mode. It calls aws.Client
+// directly rather than wrapping it in a second rolebridge.Client, since
+// rolebridge would only ever be used for this one method here.
+client := attachPolicyQuietly{
+    CreateIAMServiceAccountClient: adapter,
+    awsClient:                     r.AWSClient,
+}
+observer := reporter.NewObserver(roleReporter)
 service := &iamserviceaccount.Service{}
-result, err := service.CreateIAMServiceAccount(ctx, adapter, observer, req)
+result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 ```
 
 This workflow does not have a real non-blocking condition today, so it does

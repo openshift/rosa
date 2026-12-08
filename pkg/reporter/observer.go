@@ -20,7 +20,7 @@ import "github.com/openshift/rosa/pkg/status"
 
 // NewObserver returns a status.Observer that renders a workflow's progress
 // and warning events through the given Logger: Progress becomes Infof,
-// Warn becomes Warnf. status.Code is not rendered; it exists for consumers
+// Warn becomes Warnf. status.Code is not rendered. It exists for consumers
 // that want a stable key instead of parsing Message. See
 // guidelines/progress-warning-contracts.md.
 func NewObserver(r Logger) status.Observer {
