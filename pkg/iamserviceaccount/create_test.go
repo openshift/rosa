@@ -110,8 +110,8 @@ func expectNoClientCalls(client *mockCreateIAMServiceAccountClient) {
 // Validate()'s result (the aggregate *rosaerrors.ValidationError, then its
 // fmt.Errorf "invalid request: %w" wrap) to reach the errors.Join underneath.
 // Validate() builds that join from one flat list (see createValidators in
-// create.go), so there is exactly one Unwrap() []error to expand -- never a
-// join nested inside another join -- and no recursion is needed.
+// create.go), so there is exactly one Unwrap() []error to expand, never a
+// join nested inside another join, and no recursion is needed.
 func flattenLeafErrors(err error) []error {
 	for err != nil {
 		if joined, ok := err.(interface{ Unwrap() []error }); ok {
@@ -122,8 +122,8 @@ func flattenLeafErrors(err error) []error {
 			break
 		}
 		// A type can implement Unwrap() error yet have nothing to unwrap
-		// (e.g. a *rosaerrors.ValidationError leaf with no cause set) --
-		// that err is itself the leaf, not an empty branch.
+		// (e.g. a *rosaerrors.ValidationError leaf with no cause set).
+		// In that case err is itself the leaf, not an empty branch.
 		inner := wrapped.Unwrap()
 		if inner == nil {
 			break
@@ -168,9 +168,15 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		}
 	})
 
+	// create runs the workflow with a background context and status.Discard,
+	// the common case for tests that don't assert on progress events.
+	create := func() (*CreateIAMServiceAccountResult, error) {
+		return service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+	}
+
 	Context("successful creation", func() {
 		It("should create a role with generated name for a single service account", func() {
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			// Role name should be auto-generated
@@ -198,7 +204,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		It("should use explicit role name when provided", func() {
 			roleName := "custom-role-name"
 			req.RoleName = &roleName
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(result.RoleName).To(Equal("custom-role-name"))
@@ -212,7 +218,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				"arn:aws:iam::123456789012:policy/policy-three",
 			}
 
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(result.AttachedPolicyARNs).To(HaveLen(3))
@@ -226,7 +232,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			inlinePolicy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}]}`
 			req.InlinePolicy = &inlinePolicy
 
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(result.InlinePolicyName).To(Equal("my-cluster-default-my-app-role-inline-policy"))
@@ -254,7 +260,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		})
 
 		It("should not call PutRolePolicy when no inline policy is provided", func() {
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(result.InlinePolicyName).To(BeEmpty())
@@ -267,7 +273,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.PermissionsBoundary = &boundary
 			req.Path = &path
 
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			call := client.ensureRoleCalls[0]
@@ -280,7 +286,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.AccountID = "111222333444"
 			req.Partition = "aws-us-gov"
 
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			// The ARN should be reconstructed with the GovCloud partition
@@ -295,7 +301,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				{Name: "controller-cluster", Namespace: "my-operator"},
 			}
 
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(result.RoleName).To(Equal("shared-role"))
@@ -392,17 +398,45 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			_, err := service.CreateIAMServiceAccount(context.Background(), client, observer(), req)
 			Expect(err).To(HaveOccurred())
 
-			// EnsureRole succeeded, so role-ensured fires; the failed
+			// EnsureRole succeeded, so role-ensured fires. The failed
 			// AttachRolePolicy call never reaches its own Progress call.
 			Expect(progress).To(HaveLen(1))
 			Expect(progress[0].Code).To(Equal(ProgressRoleEnsured))
+		})
+
+		It("reports no progress when EnsureRole fails, since it is the first step", func() {
+			client.ensureRoleFn = func(string, string, string, string, map[string]string, string, bool) (string, error) {
+				return "", errors.New("access denied")
+			}
+
+			_, err := service.CreateIAMServiceAccount(context.Background(), client, observer(), req)
+			Expect(err).To(HaveOccurred())
+			Expect(progress).To(BeEmpty())
+		})
+
+		It("reports role-ensured and policy-attached, but not inline-policy-attached, when PutRolePolicy fails", func() {
+			inlinePolicy := `{"Version":"2012-10-17","Statement":[]}`
+			req.InlinePolicy = &inlinePolicy
+			client.putRolePolicyFn = func(string, string, string) error {
+				return errors.New("malformed policy document")
+			}
+
+			_, err := service.CreateIAMServiceAccount(context.Background(), client, observer(), req)
+			Expect(err).To(HaveOccurred())
+
+			// The managed-policy loop completes before PutRolePolicy runs, so
+			// role-ensured and one policy-attached event fire. The failed
+			// PutRolePolicy call never reaches its own Progress call.
+			Expect(progress).To(HaveLen(2))
+			Expect(progress[0].Code).To(Equal(ProgressRoleEnsured))
+			Expect(progress[1].Code).To(Equal(ProgressPolicyAttached))
 		})
 	})
 
 	Context("validation errors", func() {
 		It("should reject request with no cluster name", func() {
 			req.ClusterName = ""
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "cluster name is required")
 			Expect(soleValidationError(err).Field).To(Equal("ClusterName"))
 			expectNoClientCalls(client)
@@ -410,7 +444,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject request with no OIDC provider ARN", func() {
 			req.OIDCProviderARN = ""
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "OIDC provider ARN is required")
 			Expect(soleValidationError(err).Field).To(Equal("OIDCProviderARN"))
 			expectNoClientCalls(client)
@@ -418,7 +452,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject request with no service accounts", func() {
 			req.ServiceAccounts = nil
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "at least one service account is required")
 			Expect(soleValidationError(err).Field).To(Equal("ServiceAccounts"))
 			expectNoClientCalls(client)
@@ -427,7 +461,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		It("should reject request with no policies", func() {
 			req.PolicyARNs = nil
 			req.InlinePolicy = nil
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "at least one policy ARN or inline policy is required")
 			// This check spans two fields (PolicyARNs, InlinePolicy), so it
 			// intentionally carries no single Field.
@@ -440,7 +474,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.OIDCProviderARN = ""
 			req.PolicyARNs = nil
 			req.InlinePolicy = nil
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "cluster name is required")
 			Expect(err.Error()).To(ContainSubstring("OIDC provider ARN is required"))
 			Expect(err.Error()).To(ContainSubstring("at least one policy ARN or inline policy is required"))
@@ -452,7 +486,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject request with blank policy ARN", func() {
 			req.PolicyARNs = []string{"arn:aws:iam::123456789012:policy/valid", ""}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "policy ARN at index 1 is empty")
 			Expect(soleValidationError(err).Field).To(Equal("PolicyARNs"))
 			expectNoClientCalls(client)
@@ -461,7 +495,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		It("should reject request with empty inline policy string", func() {
 			emptyPolicy := ""
 			req.InlinePolicy = &emptyPolicy
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "inline policy must not be empty when provided")
 			Expect(soleValidationError(err).Field).To(Equal("InlinePolicy"))
 			expectNoClientCalls(client)
@@ -469,7 +503,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject request with malformed policy ARN", func() {
 			req.PolicyARNs = []string{"not-an-arn"}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "policy ARN at index 0 is invalid")
 			validationErr := soleValidationError(err)
 			Expect(validationErr.Field).To(Equal("PolicyARNs"))
@@ -479,7 +513,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject request with a non-IAM-policy ARN", func() {
 			req.PolicyARNs = []string{"arn:aws:s3:::my-bucket"}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "policy ARN at index 0 is not an IAM policy ARN")
 			Expect(soleValidationError(err).Field).To(Equal("PolicyARNs"))
 			expectNoClientCalls(client)
@@ -487,7 +521,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject a policy ARN with no policy name after 'policy/'", func() {
 			req.PolicyARNs = []string{"arn:aws:iam::123456789012:policy/"}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "policy ARN at index 0 is not an IAM policy ARN")
 			Expect(soleValidationError(err).Field).To(Equal("PolicyARNs"))
 			expectNoClientCalls(client)
@@ -495,7 +529,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should reject a policy ARN with a trailing slash", func() {
 			req.PolicyARNs = []string{"arn:aws:iam::123456789012:policy/MyPolicy/"}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "policy ARN at index 0 is not an IAM policy ARN")
 			Expect(soleValidationError(err).Field).To(Equal("PolicyARNs"))
 			expectNoClientCalls(client)
@@ -503,14 +537,14 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 
 		It("should accept a policy ARN with a path-scoped policy name", func() {
 			req.PolicyARNs = []string{"arn:aws:iam::123456789012:policy/team/MyPolicy"}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			Expect(err).NotTo(HaveOccurred())
 		})
 
 		It("should reject request with invalid JSON inline policy", func() {
 			invalidPolicy := `{"Version": "2012-10-17", "Statement": [`
 			req.InlinePolicy = &invalidPolicy
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "inline policy must be valid JSON")
 			Expect(soleValidationError(err).Field).To(Equal("InlinePolicy"))
 			expectNoClientCalls(client)
@@ -520,7 +554,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.ServiceAccounts = []ServiceAccountIdentifier{
 				{Name: "INVALID-NAME", Namespace: "default"},
 			}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "invalid service account name")
 			Expect(soleValidationError(err).Field).To(Equal("ServiceAccounts"))
 			expectNoClientCalls(client)
@@ -530,7 +564,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.ServiceAccounts = []ServiceAccountIdentifier{
 				{Name: "my-app", Namespace: "INVALID-NS"},
 			}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "invalid namespace")
 			Expect(soleValidationError(err).Field).To(Equal("ServiceAccounts"))
 			expectNoClientCalls(client)
@@ -540,7 +574,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.IsGovcloud = true
 			req.AccountID = ""
 			req.Partition = "aws-us-gov"
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "account ID is required for GovCloud")
 			Expect(soleValidationError(err).Field).To(Equal("AccountID"))
 			expectNoClientCalls(client)
@@ -550,7 +584,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.IsGovcloud = true
 			req.AccountID = "111222333444"
 			req.Partition = ""
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "partition is required for GovCloud")
 			Expect(soleValidationError(err).Field).To(Equal("Partition"))
 			expectNoClientCalls(client)
@@ -560,7 +594,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			req.IsGovcloud = true
 			req.AccountID = ""
 			req.Partition = ""
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "account ID is required for GovCloud")
 			Expect(err.Error()).To(ContainSubstring("partition is required for GovCloud"))
 
@@ -575,7 +609,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				{Name: "app-one", Namespace: "default"},
 				{Name: "app-two", Namespace: "default"},
 			}
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "role name is required when specifying multiple service accounts")
 			Expect(soleValidationError(err).Field).To(Equal("RoleName"))
 			expectNoClientCalls(client)
@@ -584,7 +618,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		It("should reject blank explicit role name", func() {
 			blankRoleName := "   "
 			req.RoleName = &blankRoleName
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "role name must not be blank when provided")
 			Expect(soleValidationError(err).Field).To(Equal("RoleName"))
 			expectNoClientCalls(client)
@@ -595,7 +629,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 			inlinePolicy := `{"Version":"2012-10-17","Statement":[]}`
 			req.InlinePolicy = &inlinePolicy
 
-			result, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			result, err := create()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(result.InlinePolicyName).ToNot(BeEmpty())
 			Expect(client.attachRolePolicyCalls).To(BeEmpty())
@@ -604,7 +638,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 		It("should classify a Validate() failure as a rosaerrors.ValidationError", func() {
 			req.ClusterName = ""
 
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			Expect(err).To(HaveOccurred())
 
 			var validationErr *rosaerrors.ValidationError
@@ -620,7 +654,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				return "", errEnsureRole
 			}
 
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			Expect(err).To(HaveOccurred())
 			Expect(errors.Is(err, errEnsureRole)).To(BeTrue())
 			Expect(err.Error()).To(ContainSubstring("failed to create role"))
@@ -640,7 +674,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				return errAttachRolePolicy
 			}
 
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			Expect(err).To(HaveOccurred())
 			Expect(errors.Is(err, errAttachRolePolicy)).To(BeTrue())
 			Expect(err.Error()).To(ContainSubstring("failed to attach policy"))
@@ -654,7 +688,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				return errPutRolePolicy
 			}
 
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			Expect(err).To(HaveOccurred())
 			Expect(errors.Is(err, errPutRolePolicy)).To(BeTrue())
 			Expect(err.Error()).To(ContainSubstring("failed to attach inline policy"))
@@ -675,7 +709,7 @@ var _ = Describe("CreateIAMServiceAccount", func() {
 				"arn:aws:iam::123456789012:policy/policy-three",
 			}
 
-			_, err := service.CreateIAMServiceAccount(context.Background(), client, status.Discard, req)
+			_, err := create()
 			helper.ExpectErrorWithMessage(err, "second policy failed")
 
 			// Should have stopped after the second policy failed

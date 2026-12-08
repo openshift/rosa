@@ -103,11 +103,18 @@ var _ = Describe("Create IAM Service Account", func() {
 					Return(providers[0].Arn, nil)
 
 				mockAWS.EXPECT().
-					EnsureRole(gomock.Any(), gomock.Any(), gomock.Any(), "", "", gomock.Any(), gomock.Any(), false).
+					// EnsureRole still gets the real reporter here: only
+					// AttachRolePolicy's legacy message is quieted below,
+					// since it would otherwise duplicate the
+					// observer.Progress event for the same step (see
+					// attachPolicyQuietly).
+					EnsureRole(gomock.Not(gomock.AssignableToTypeOf(discardReporter{})), gomock.Any(), gomock.Any(), "", "",
+						gomock.Any(), gomock.Any(), false).
 					Return("arn:aws:iam::123456789012:role/test-cluster-default-test-sa", nil)
 
 				mockAWS.EXPECT().
-					AttachRolePolicy(gomock.Any(), gomock.Any(), "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess").
+					AttachRolePolicy(gomock.AssignableToTypeOf(discardReporter{}), gomock.Any(),
+						"arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess").
 					Return(nil)
 
 				options := &iamServiceAccountOpts.CreateIamServiceAccountUserOptions{

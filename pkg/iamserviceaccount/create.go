@@ -309,7 +309,7 @@ func (s *Service) CreateIAMServiceAccount(
 		logger.InfoContext(ctx, "attached managed policy", "role", roleName, "policyArn", policyARN)
 		observer.Progress(status.ProgressEvent{
 			Code:    ProgressPolicyAttached,
-			Message: fmt.Sprintf("Attached policy '%s' to role '%s'", policyARN, roleName),
+			Message: fmt.Sprintf("Attached policy '%s' to role '%s' (%s)", policyARN, roleName, roleARN),
 		})
 	}
 

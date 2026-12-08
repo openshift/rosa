@@ -41,7 +41,7 @@ Core layer functions must return errors to their caller. They must not:
 ```go
 // Good: return the error for the caller to handle.
 func (s *Service) CreateIAMServiceAccount(ctx context.Context, client CreateIAMServiceAccountClient,
-    req CreateIAMServiceAccountRequest) (*CreateIAMServiceAccountResult, error) {
+    observer status.Observer, req CreateIAMServiceAccountRequest) (*CreateIAMServiceAccountResult, error) {
     if err := req.Validate(); err != nil {
         return nil, &rosaerrors.ValidationError{Err: fmt.Errorf("invalid request: %w", err)}
     }
@@ -148,7 +148,7 @@ way, this time with only `Err` set:
 
 ```go
 func (s *Service) CreateIAMServiceAccount(ctx context.Context, client CreateIAMServiceAccountClient,
-    req CreateIAMServiceAccountRequest) (*CreateIAMServiceAccountResult, error) {
+    observer status.Observer, req CreateIAMServiceAccountRequest) (*CreateIAMServiceAccountResult, error) {
     if err := req.Validate(); err != nil {
         return nil, &rosaerrors.ValidationError{Err: fmt.Errorf("invalid request: %w", err)}
     }
@@ -165,7 +165,7 @@ The CLI layer matches it via `errors.As` whenever it needs to know whether
 the request was invalid, independent of what it does with that information:
 
 ```go
-result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 if err != nil {
     return err
 }
@@ -257,7 +257,7 @@ does this today by showing command usage for a missing-required-flag error
 go further and add remediation text for an operational failure the same way:
 
 ```go
-result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 if err != nil {
     var validationErr *rosaerrors.ValidationError
     if errors.As(err, &validationErr) {

@@ -24,14 +24,14 @@ package status
 
 // Code identifies a specific, stable step or condition a workflow reports.
 // Workflow packages declare their own Code constants next to the workflow
-// that emits them; pkg/status keeps no central registry. Convention:
-// "<package>.<kebab-case-step>", e.g. "iamserviceaccount.ensured-role", so
+// that emits them. pkg/status keeps no central registry. Convention:
+// "<package>.<kebab-case-step>", e.g. "iamserviceaccount.role-ensured", so
 // codes stay readable across workflows without requiring central
 // coordination to add one.
 type Code string
 
 // ProgressEvent reports that a workflow has reached a specific step. Code
-// is a stable key a non-CLI consumer can switch on; Message is the
+// is a stable key a non-CLI consumer can switch on. Message is the
 // human-readable form a CLI renders as-is.
 type ProgressEvent struct {
 	Code    Code
@@ -51,19 +51,15 @@ type Warning struct {
 // carries success or failure: that stays the ordinary (Result, error)
 // return value every workflow function already uses. Workflow functions
 // take Observer as a required parameter, the same way they take a Client
-// interface; a caller that wants no events passes Discard.
+// interface. A caller that wants no events passes Discard.
 type Observer interface {
 	Progress(ProgressEvent)
 	Warn(Warning)
 }
 
-// Discard is an Observer that ignores every event.
-var Discard Observer = discardObserver{}
-
-type discardObserver struct{}
-
-func (discardObserver) Progress(ProgressEvent) {}
-func (discardObserver) Warn(Warning)           {}
+// Discard is an Observer that ignores every event: a zero-value
+// FuncObserver, whose nil OnProgress/OnWarn fields already behave this way.
+var Discard Observer = FuncObserver{}
 
 // FuncObserver adapts two plain functions into an Observer, the same way
 // http.HandlerFunc adapts a function into an http.Handler. A nil field
