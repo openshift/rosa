@@ -85,6 +85,16 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 	clusterKey := r.GetClusterKey()
 	cluster := r.FetchCluster()
 
+	product := ""
+	if cluster.Hypershift().Enabled() {
+		product = ocm.HcpProduct
+	}
+	latestPolicyVersion, err := r.OCMClient.GetLatestVersionWithProduct(
+		product, cluster.Version().ChannelGroup())
+	if err != nil {
+		return fmt.Errorf("error getting latest version: %s", err)
+	}
+
 	/**
 	we dont want to give this option to the end-user. Adding this as a support for srep if needed.
 	*/
@@ -106,24 +116,6 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 		if !validVersion {
 			return fmt.Errorf("expected a valid version to upgrade the cluster")
 		}
-	}
-
-	// When an explicit upgrade target is given it has been validated as an available upgrade for
-	// this cluster above, so the IAM policies are moved to that target's major.minor version. This
-	// matches 'rosa upgrade roles --cluster-version'. This command has no '--policy-version' flag,
-	// so without '--version' the policy version stays the latest version in the channel group.
-	requestedPolicyVersion, _, err := roles.ResolvePolicyVersionForUpgrade("", args.upgradeVersion)
-	if err != nil {
-		return fmt.Errorf("expected a valid version to upgrade the cluster: %w", err)
-	}
-	policyVersion, err := r.OCMClient.GetPolicyVersionForHostedCP(
-		cluster.Hypershift().Enabled(), requestedPolicyVersion, cluster.Version().ChannelGroup())
-	if err != nil {
-		if requestedPolicyVersion != "" {
-			return fmt.Errorf("error getting policy version for upgrade target '%s': %w",
-				args.upgradeVersion, err)
-		}
-		return fmt.Errorf("error getting latest version: %s", err)
 	}
 
 	operatorRoles, hasOperatorRoles := cluster.AWS().STS().GetOperatorIAMRoles()
@@ -183,7 +175,7 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 
 	//Check if account roles are up-to-date
 	isAccountRoleUpgradeNeed, err = r.AWSClient.IsUpgradedNeededForAccountRolePolicies(
-		prefix, policyVersion)
+		prefix, latestPolicyVersion)
 	if err != nil {
 		return fmt.Errorf("%s", err)
 	}
@@ -194,7 +186,7 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 	}
 
 	isOperatorPolicyUpgradeNeeded, err := r.AWSClient.IsUpgradedNeededForOperatorRolePoliciesUsingPrefix(prefix,
-		r.Creator.Partition, r.Creator.AccountID, policyVersion, credRequests, unifiedPath)
+		r.Creator.Partition, r.Creator.AccountID, latestPolicyVersion, credRequests, unifiedPath)
 	if err != nil {
 		return fmt.Errorf("%s", err)
 	}
@@ -226,7 +218,7 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 
 	if isOperatorPolicyUpgradeNeeded {
 		err = upgradeOperatorPolicies(mode, r, prefix, isAccountRoleUpgradeNeed,
-			policies, env, policyVersion, credRequests, cluster, unifiedPath)
+			policies, env, latestPolicyVersion, credRequests, cluster, unifiedPath)
 		if err != nil {
 			return fmt.Errorf("%s", err)
 		}

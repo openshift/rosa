@@ -5,15 +5,92 @@ package roles
 
 import (
 	"errors"
+	"net/http"
 
 	"go.uber.org/mock/gomock"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/ghttp"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
+	. "github.com/openshift-online/ocm-sdk-go/testing"
 
 	awsmock "github.com/openshift/rosa/pkg/aws"
+	"github.com/openshift/rosa/pkg/ocm"
+	"github.com/openshift/rosa/pkg/test"
+	"github.com/openshift/rosa/tests/utils/helper"
 )
+
+var _ = Describe("resolvePolicyVersionForUpgrade", func() {
+	It("derives policy version from cluster upgrade version when policy is empty", func() {
+		policyVersion, chosen, err := resolvePolicyVersionForUpgrade("", "4.21.3")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(policyVersion).To(Equal("4.21"))
+		Expect(chosen).To(BeTrue())
+	})
+
+	It("returns an error for a malformed cluster upgrade version", func() {
+		_, _, err := resolvePolicyVersionForUpgrade("", "not-a-version")
+		helper.ExpectErrorWithMessage(err, "error parsing cluster upgrade version")
+	})
+
+	It("preserves explicit policy version even when cluster version differs", func() {
+		policyVersion, chosen, err := resolvePolicyVersionForUpgrade("4.20", "4.21.3")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(policyVersion).To(Equal("4.20"))
+		Expect(chosen).To(BeTrue())
+	})
+
+	It("returns empty and not chosen when both inputs are empty", func() {
+		policyVersion, chosen, err := resolvePolicyVersionForUpgrade("", "")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(policyVersion).To(BeEmpty())
+		Expect(chosen).To(BeFalse())
+	})
+})
+
+var _ = Describe("getPolicyVersion", func() {
+	var t *test.TestingRuntime
+
+	BeforeEach(func() {
+		t = test.NewTestRuntime()
+	})
+
+	It("requests HCP versions for hosted control plane clusters", func() {
+		version, err := cmv1.NewVersion().
+			ID("openshift-v5.0.0-candidate").
+			RawID("5.0.0").
+			Enabled(true).
+			ROSAEnabled(true).
+			ChannelGroup("candidate").
+			Build()
+		Expect(err).NotTo(HaveOccurred(), "expected the HCP version fixture to build")
+		t.ApiServer.AppendHandlers(
+			ghttp.CombineHandlers(
+				ghttp.VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/versions"),
+				func(_ http.ResponseWriter, request *http.Request) {
+					Expect(request.URL.Query().Get("product")).To(Equal(ocm.HcpProduct),
+						"expected hosted role upgrades to request product=hcp")
+				},
+				RespondWithJSON(http.StatusOK, test.FormatVersionList([]*cmv1.Version{version})),
+			),
+		)
+
+		policyVersion, err := getPolicyVersion(t.RosaRuntime.OCMClient, "5.0", "candidate", true)
+
+		Expect(err).NotTo(HaveOccurred(), "expected HCP policy-version lookup to succeed")
+		Expect(policyVersion).To(Equal("5.0"), "expected HCP policy version 5.0")
+	})
+
+	It("returns version lookup errors", func() {
+		t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusInternalServerError,
+			`{"kind":"Error","code":"CLUSTERS-MGMT-500","reason":"internal error"}`))
+
+		_, err := getPolicyVersion(t.RosaRuntime.OCMClient, "5.0", "candidate", true)
+
+		Expect(err).To(HaveOccurred(), "expected HCP policy-version lookup errors to be returned")
+	})
+})
 
 var _ = Describe("generateClusterUpgradeInfo", func() {
 	It("OK: Returns the cluster upgrade info string successfully", func() {

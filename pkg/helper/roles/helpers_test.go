@@ -295,31 +295,3 @@ var _ = Describe("Roles Helper", func() {
 		})
 	})
 })
-
-var _ = Describe("ResolvePolicyVersionForUpgrade", func() {
-	It("derives policy version from cluster upgrade version when policy is empty", func() {
-		policyVersion, chosen, err := ResolvePolicyVersionForUpgrade("", "4.21.3")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(policyVersion).To(Equal("4.21"))
-		Expect(chosen).To(BeTrue())
-	})
-
-	It("returns an error for a malformed cluster upgrade version", func() {
-		_, _, err := ResolvePolicyVersionForUpgrade("", "not-a-version")
-		helper.ExpectErrorWithMessage(err, "error parsing cluster upgrade version")
-	})
-
-	It("preserves explicit policy version even when cluster version differs", func() {
-		policyVersion, chosen, err := ResolvePolicyVersionForUpgrade("4.20", "4.21.3")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(policyVersion).To(Equal("4.20"))
-		Expect(chosen).To(BeTrue())
-	})
-
-	It("returns empty and not chosen when both inputs are empty", func() {
-		policyVersion, chosen, err := ResolvePolicyVersionForUpgrade("", "")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(policyVersion).To(BeEmpty())
-		Expect(chosen).To(BeFalse())
-	})
-})

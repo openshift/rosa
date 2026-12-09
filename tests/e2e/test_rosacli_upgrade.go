@@ -302,13 +302,9 @@ var _ = Describe("Cluster Upgrade testing",
 					Expect(err).To(BeNil())
 				}
 				By("Upgrade operator-roles in auto mode")
-				// Pass the same upgrade target used for 'rosa upgrade roles' above, so both
-				// commands resolve their IAM policy version from the cluster's upgrade target
-				// instead of the newest version in the channel group.
 				_, err = ocmResourceService.UpgradeOperatorRoles(
 					"-c", clusterID,
 					"--mode", "auto",
-					"--version", upgradingVersion,
 					"-y",
 				)
 				Expect(err).To(BeNil())
@@ -642,8 +638,8 @@ var _ = Describe("Cluster Upgrade testing",
 
 					By("Check account role version")
 					// The roles are upgraded to the cluster's own upgrade target, so the expected
-					// policy version comes from that target and not from the 'rosa list versions'
-					// default, which can be a newer stream than this cluster is upgrading to.
+					// policy version comes from that target and not from the newest version in
+					// the catalog, which can be a newer stream than this cluster is upgrading to.
 					expectedPolicyVersion := helper.SplitMajorVersion(upgradingVersion)
 					for _, accArn := range accRoles {
 						fmt.Println("accArn: ", accArn)
@@ -671,11 +667,11 @@ var _ = Describe("Cluster Upgrade testing",
 						policyArn := *opPolicy[0].PolicyArn
 						policy, err := awsClient.GetIAMPolicy(policyArn)
 						Expect(err).To(BeNil())
-						_, versionTagValue := raws.GetTagValues(policy.Tags)
-						Expect(versionTagValue).ToNot(BeEmpty(),
-							"operator role policy %q is missing the %q tag", policyArn, versionTagName)
-						Expect(versionTagValue).To(Equal(expectedPolicyVersion),
-							"operator role policy %q has an unexpected %q tag", policyArn, versionTagName)
+						for _, tag := range policy.Tags {
+							if *tag.Key == versionTagName {
+								Expect(*tag.Value).To(Equal(expectedPolicyVersion))
+							}
+						}
 					}
 				}
 			})

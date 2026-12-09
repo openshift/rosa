@@ -195,14 +195,14 @@ func run(cmd *cobra.Command, argv []string) {
 	}
 
 	channelGroup := args.channelGroup
-	policyVersion, isPolicyVersionChosen, err := roles.ResolvePolicyVersionForUpgrade(
+	policyVersion, isPolicyVersionChosen, err := resolvePolicyVersionForUpgrade(
 		args.policyUpgradeversion, clusterUpgradeVersion)
 	if err != nil {
 		reporter.Errorf("%s", err)
 		os.Exit(1)
 	}
-	policyVersion, err = ocmClient.GetPolicyVersionForHostedCP(
-		cluster.Hypershift().Enabled(), policyVersion, channelGroup)
+	policyVersion, err = getPolicyVersion(
+		ocmClient, policyVersion, channelGroup, cluster.Hypershift().Enabled())
 	if err != nil {
 		reporter.Errorf("Error getting version: %s", err)
 		os.Exit(1)
@@ -505,6 +505,16 @@ func run(cmd *cobra.Command, argv []string) {
 			"\trosa upgrade cluster --cluster %s\n", cluster.ID())
 		os.Exit(0)
 	}
+}
+
+// getPolicyVersion validates an upgrade policy version against the cluster topology.
+func getPolicyVersion(ocmClient *ocm.Client, version string, channelGroup string,
+	hostedCP bool) (string, error) {
+	product := ""
+	if hostedCP {
+		product = ocm.HcpProduct
+	}
+	return ocmClient.GetPolicyVersionWithProduct(product, version, channelGroup)
 }
 
 func LogError(key string, ocmClient *ocm.Client, defaultPolicyVersion string, err error, reporter reporter.Logger) {
@@ -1115,6 +1125,20 @@ func upgradeMissingOperatorRole(
 		}
 	}
 	return nil
+}
+
+func resolvePolicyVersionForUpgrade(policyVersion, clusterUpgradeVersion string) (string, bool, error) {
+	if policyVersion != "" {
+		return policyVersion, true, nil
+	}
+	if clusterUpgradeVersion != "" {
+		parsed, err := ocm.ParseVersion(clusterUpgradeVersion)
+		if err != nil {
+			return "", false, fmt.Errorf("error parsing cluster upgrade version: %w", err)
+		}
+		return parsed, true, nil
+	}
+	return "", false, nil
 }
 
 func checkPolicyAndClusterVersionCompatibility(policyVersion, clusterVersion string) (err error) {

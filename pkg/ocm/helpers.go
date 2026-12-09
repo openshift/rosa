@@ -954,17 +954,6 @@ func (c *Client) GetPolicyVersion(userRequestedVersion string, channelGroup stri
 	return c.GetPolicyVersionWithProduct("", userRequestedVersion, channelGroup)
 }
 
-// GetPolicyVersionForHostedCP resolves and validates a policy version against the versions
-// available for the cluster topology, selecting the hosted control plane product when requested.
-func (c *Client) GetPolicyVersionForHostedCP(hostedCP bool, userRequestedVersion string,
-	channelGroup string) (string, error) {
-	product := ""
-	if hostedCP {
-		product = HcpProduct
-	}
-	return c.GetPolicyVersionWithProduct(product, userRequestedVersion, channelGroup)
-}
-
 // GetPolicyVersionWithProduct resolves and validates a policy version against a product's available versions.
 func (c *Client) GetPolicyVersionWithProduct(product string, userRequestedVersion string,
 	channelGroup string) (string, error) {

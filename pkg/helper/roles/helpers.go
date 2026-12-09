@@ -376,25 +376,6 @@ func upgradeMissingOperatorRole(missingRoles map[string]*cmv1.STSOperator, clust
 	return nil
 }
 
-// ResolvePolicyVersionForUpgrade returns the IAM policy version to use for a role upgrade. An
-// explicitly requested policy version is returned as given. Otherwise the major.minor version is
-// derived from the validated cluster upgrade target, so the roles are moved to the version the
-// cluster is actually upgrading to rather than to the newest version in the channel group. The
-// boolean reports whether a version was chosen rather than left to default to the latest available.
-func ResolvePolicyVersionForUpgrade(policyVersion, clusterUpgradeVersion string) (string, bool, error) {
-	if policyVersion != "" {
-		return policyVersion, true, nil
-	}
-	if clusterUpgradeVersion != "" {
-		parsed, err := ocm.ParseVersion(clusterUpgradeVersion)
-		if err != nil {
-			return "", false, fmt.Errorf("error parsing cluster upgrade version: %w", err)
-		}
-		return parsed, true, nil
-	}
-	return "", false, nil
-}
-
 func ValidateAdditionalAllowedPrincipals(aapARNs []string) error {
 	duplicate, found := aws.HasDuplicates(aapARNs)
 	if found {
