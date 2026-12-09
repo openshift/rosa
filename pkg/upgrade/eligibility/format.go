@@ -28,11 +28,11 @@ func FormatHumanReadable(result *Result) string {
 
 	if result.Eligible {
 		b.WriteString("Upgrade Eligibility:  ELIGIBLE\n")
-		if len(result.AvailableUpgrades) > 0 {
-			b.WriteString("  Available targets: " + strings.Join(result.AvailableUpgrades, ", ") + "\n")
-		}
 	} else {
 		b.WriteString("Upgrade Eligibility:  BLOCKED \xe2\x80\x94 " + strconv.Itoa(blockerCount) + " issue(s)\n")
+	}
+	if len(result.AvailableUpgrades) > 0 {
+		b.WriteString("  Available targets: " + strings.Join(result.AvailableUpgrades, ", ") + "\n")
 	}
 	b.WriteString("\n")
 
