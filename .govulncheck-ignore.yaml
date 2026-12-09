@@ -9,13 +9,4 @@
 # - module: The exact module path where the vulnerability exists
 # - reason: Why this vulnerability is accepted
 
-ignored_vulnerabilities:
-  - id: GO-2026-5932
-    module: golang.org/x/crypto
-    reason: "Known binary-mode false positive: advisory only affects golang.org/x/crypto/openpgp, which is not imported (source scan is clean). hack/govulncheck-wrapper.sh guards this: the ignore only applies while golang.org/x/crypto/openpgp is absent from the import graph, so a future change that starts using openpgp will surface this finding instead of masking it."
-  - id: GO-2026-6170
-    module: github.com/lib/pq
-    reason: "No fix available (fixed version: N/A)."
-  - id: GO-2026-6172
-    module: github.com/lib/pq
-    reason: "No fix available (fixed version: N/A)."
+ignored_vulnerabilities: []
