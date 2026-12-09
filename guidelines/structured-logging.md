@@ -143,7 +143,11 @@ expected follow-up work, not introduced here, see
 ## Propagation Without Global CLI Coupling
 
 The logger travels on `context.Context`, not as a parameter added to every
-workflow and client interface. `rosa.DefaultRunner` attaches the root
+workflow and client interface. See
+[context-conventions.md](context-conventions.md) for the full `ctx`
+ownership and propagation contract this relies on; the logger is the one
+documented example there of ambient infrastructure that belongs on `ctx`
+rather than an explicit parameter. `rosa.DefaultRunner` attaches the root
 logger once, already carrying a `command` field so every command gets it
 for free instead of hand-typing its own command name:
 
@@ -304,8 +308,11 @@ These log calls bracket the AWS calls made through `client` (a
 `aws.Client`'s `EnsureRole`/`AttachRolePolicy`/`PutRolePolicy` themselves:
 `rolebridge.Client` discards the `context.Context` it's given (see that
 package's doc comment), so nothing propagates from `ctx` into the AWS SDK
-call boundary. This is an existing limitation of the bridge, not something
-this change attempts to fix. It closes on its own once `rolebridge` is
+call boundary, the "known debt" case
+[context-conventions.md](context-conventions.md#known-debt-not-addressed-by-this-document)
+documents for this same bridge. This is an existing limitation of the
+bridge, not something this change attempts to fix. It closes on its own
+once `rolebridge` is
 deleted per the [migration path](#migration-path-for-existing-reporter-usage)
 below, at which point `EnsureRole`/`AttachRolePolicy` take a real
 `context.Context` and can log from inside `pkg/aws` with the same

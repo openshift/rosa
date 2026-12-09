@@ -685,7 +685,12 @@ func CreateIAMServiceAccount(ctx context.Context, client CreateIAMServiceAccount
 See [progress-warning-contracts.md](progress-warning-contracts.md) for the
 full contract, including when a workflow should accept `Observer` at all
 and how to decide whether some other cross-cutting concern deserves its own
-parameter or belongs on `ctx` instead.
+parameter or belongs on `ctx` instead. See
+[context-conventions.md](context-conventions.md) for the full `ctx`
+ownership and propagation contract this `ctx` parameter is part of,
+including why a workflow must never replace it with
+`context.Background()`/`context.TODO()` and how a retry or polling loop
+must respect it.
 
 ### Client Interfaces Are Scoped Per Workflow, Not Per Package
 

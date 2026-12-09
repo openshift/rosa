@@ -30,6 +30,7 @@ Only after the change is in scope, continue with the guidance below.
 | Progress, warnings, success messages, human versus machine-readable output, or diagnostic logging | [Message and output taxonomy](guidelines/message-taxonomy.md) |
 | Structured logging fields and levels, `pkg/log` usage, or the reporter-to-log migration path | [Structured logging conventions](guidelines/structured-logging.md) |
 | A workflow reporting progress or a non-blocking warning without printing | [Progress and warning contracts](guidelines/progress-warning-contracts.md) |
+| Context ownership, propagation, cancellation, or retry/polling loops | [Context conventions](guidelines/context-conventions.md) |
 | AWS-facing code, prerequisites, or product-facing setup text | [AWS guidelines](guidelines/aws-guidelines.md) |
 | Go code and review | [Go guidelines](guidelines/go-guidelines.md) |
 | Tests, generated files, command structure, or verification | [Testing guidelines](guidelines/testing-guidelines.md) |
@@ -90,6 +91,8 @@ Only after the change is in scope, continue with the guidance below.
   - Message and output categories (progress, final results, warnings, errors, diagnostic logging, machine-readable output), their layer ownership, and interactive/non-interactive behavior.
 - `guidelines/progress-warning-contracts.md`
   - The `pkg/status.Observer` contract a workflow uses to report progress and non-blocking warnings without printing, how it relates to `Result`, and the CLI-side adapter.
+- `guidelines/context-conventions.md`
+  - `context.Context` ownership and propagation rules for workflows doing I/O, remote calls, polling, or retries: the single root at `rosa.DefaultRunner`, why a workflow must never replace a caller's context, the cancellation-respecting retry/polling loop shape, and when a value may ride on `ctx` versus needing an explicit parameter.
 
 ## Codebase Map
 
