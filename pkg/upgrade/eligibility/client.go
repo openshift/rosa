@@ -27,6 +27,7 @@ type OCMClient interface {
 	GetScheduledUpgrade(clusterID string) (*cmv1.UpgradePolicy, *cmv1.UpgradePolicyState, error)
 	GetUpgradePolicies(clusterID string) ([]*cmv1.UpgradePolicy, error)
 	GetAvailableUpgradesWithProduct(product, versionID string) ([]string, error)
+	GetNodePools(clusterID string) ([]*cmv1.NodePool, error)
 	ListAllOcpGates(version string) ([]*cmv1.VersionGate, error)
 	ListGateAgreements(clusterID string) ([]*cmv1.VersionGateAgreement, error)
 }
@@ -56,6 +57,10 @@ func (a *ocmClientAdapter) GetUpgradePolicies(clusterID string) ([]*cmv1.Upgrade
 
 func (a *ocmClientAdapter) GetAvailableUpgradesWithProduct(product, versionID string) ([]string, error) {
 	return a.client.GetAvailableUpgradesWithProduct(product, versionID)
+}
+
+func (a *ocmClientAdapter) GetNodePools(clusterID string) ([]*cmv1.NodePool, error) {
+	return a.client.GetNodePools(clusterID)
 }
 
 func (a *ocmClientAdapter) ListAllOcpGates(version string) ([]*cmv1.VersionGate, error) {
