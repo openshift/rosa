@@ -321,15 +321,22 @@ func checkAvailableTargets(result *Result, cluster *cmv1.Cluster, targetVersion 
 func checkVersionGates(result *Result, ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) error {
 	targetMinor := targetVersion
 	if targetMinor == "" {
-		// Derive the next minor from current version
-		parts := strings.SplitN(cluster.OpenshiftVersion(), ".", 3)
-		if len(parts) >= 2 {
-			major := parts[0]
-			minor := parts[1]
-			var minorInt int
-			if _, err := fmt.Sscanf(minor, "%d", &minorInt); err == nil {
-				targetMinor = fmt.Sprintf("%s.%d", major, minorInt+1)
-			}
+		// Derive the target minor from the best available upgrade rather than
+		// blindly incrementing the current minor. If all available upgrades are
+		// z-stream patches (same major.minor as the current version), no
+		// minor-version gate applies so we return early.
+		if len(result.AvailableUpgrades) == 0 {
+			return nil
+		}
+		best := result.AvailableUpgrades[0] // sorted descending; highest version first
+		bestParts := strings.SplitN(best, ".", 3)
+		curParts := strings.SplitN(cluster.OpenshiftVersion(), ".", 3)
+		if len(bestParts) >= 2 && len(curParts) >= 2 &&
+			bestParts[0]+"."+bestParts[1] == curParts[0]+"."+curParts[1] {
+			return nil
+		}
+		if len(bestParts) >= 2 {
+			targetMinor = bestParts[0] + "." + bestParts[1]
 		}
 	} else {
 		// Extract major.minor from full version

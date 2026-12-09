@@ -839,33 +839,23 @@ func TestClusterNotReady(t *testing.T) {
 }
 
 // =============================================================================
-// COVERAGE SUMMARY (validated by tests above)
+// GAP COVERAGE — cases the OCM-only checker cannot detect
 // =============================================================================
 //
-// Day 1 POC catches (6/19):
-//   OHSS-52583 — GATE_UNACKED           ✓ tested
-//   OHSS-58695 — GATE_UNACKED           ✓ tested
-//   OHSS-52268 — UPGRADE_IN_FLIGHT      ✓ tested (partial)
-//   OHSS-55966 — UPGRADE_IN_FLIGHT      ✓ tested (partial)
-//   OHSS-57359 — LIMITED_SUPPORT         ✓ tested
-//   OHSS-52604 — not detectable (Day 2) ✓ tested (confirms gap)
+// The tests below confirm the checker returns ELIGIBLE for conditions that
+// require in-cluster or cloud-API access (Day 2 / Day 3 checks). They are
+// not positive detections; they document known limitations so future work
+// knows which gaps remain.
 //
-// Day 2 gaps (8 tickets — require in-cluster checks):
-//   OHSS-58345 — RBAC drift             ✓ tested (confirms gap)
-//   OHSS-58084 — boot image skew        ✓ tested (confirms gap)
-//   OHSS-58032 — WifConfig 404          ✓ tested (confirms gap)
-//   OHSS-53365 — pull secret            ✓ tested (confirms gap)
-//   OHSS-53041 — incompatible operator  ✓ tested (confirms gap)
-//   OHSS-55964 — console plugins        ✓ tested (confirms gap)
-//   OHSS-54695 — critical alerts        ✓ tested (confirms gap)
-//   OHSS-54944 — degraded node          ✓ tested (confirms gap)
+// Checks implemented here (OCM-side, Day 1):
+//   GATE_UNACKED        — version gate acknowledgements (OHSS-52583, OHSS-58695)
+//   UPGRADE_IN_FLIGHT   — active upgrade policy          (OHSS-52268, OHSS-55966)
+//   LIMITED_SUPPORT     — limited support reasons        (OHSS-57359)
 //
-// Day 3 gaps (5 tickets — require cloud API or CLI validation):
-//   OHSS-56299 — invalid autoscaler     ✓ tested (confirms gap)
-//   OHSS-52380 — no egress              ✓ tested (confirms gap)
-//   OHSS-54291 — IMDSv2 SCP             ✓ tested (confirms gap)
-//   OHSS-57568 — cloud config           ✓ tested (confirms gap)
-//   OHSS-52328 — GPU quota              ✓ tested (confirms gap)
+// Known gaps requiring in-cluster or cloud access:
+//   RBAC drift, boot image skew, WifConfig 404, pull secret, operator compat,
+//   console plugins, critical alerts, degraded node, autoscaler config,
+//   egress, IMDSv2 SCP, cloud config, GPU quota
 
 func TestGateFiltering_STSOnlySkippedForNonSTS(t *testing.T) {
 	cluster := mustBuildCluster(

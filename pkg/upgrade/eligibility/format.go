@@ -27,11 +27,11 @@ func PrintHumanReadable(result *Result) {
 
 	if result.Eligible {
 		fmt.Println("Upgrade Eligibility:  ELIGIBLE")
-		if len(result.AvailableUpgrades) > 0 {
-			fmt.Printf("  Available targets: %s\n", strings.Join(result.AvailableUpgrades, ", "))
-		}
 	} else {
 		fmt.Printf("Upgrade Eligibility:  BLOCKED — %d issue(s)\n", blockerCount)
+	}
+	if len(result.AvailableUpgrades) > 0 {
+		fmt.Printf("  Available targets: %s\n", strings.Join(result.AvailableUpgrades, ", "))
 	}
 	fmt.Println()
 

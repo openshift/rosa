@@ -29,7 +29,7 @@ import (
 	"github.com/openshift/rosa/pkg/upgrade/eligibility"
 )
 
-var targetVersionRegexp = regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
+var targetVersionRegexp = regexp.MustCompile(`^\d+\.\d+(\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)?$`)
 
 var args struct {
 	targetVersion string
