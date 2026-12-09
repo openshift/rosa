@@ -88,6 +88,12 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 		}
 	}
 
+	if cluster.Hypershift().Enabled() {
+		if err := checkStaleNodePools(result, ocmClient, cluster); err != nil {
+			return result, err
+		}
+	}
+
 	return result, nil
 }
 
@@ -441,4 +447,55 @@ func checkVersionGates(result *Result, ocmClient OCMClient, cluster *cmv1.Cluste
 // getGateAgreements returns the gate agreements recorded for a cluster.
 func getGateAgreements(ocmClient OCMClient, clusterID string) ([]*cmv1.VersionGateAgreement, error) {
 	return ocmClient.ListGateAgreements(clusterID)
+}
+
+// checkStaleNodePools warns when HCP machine pools have 0 replicas and are on an older version
+// than the cluster's current control plane. These pools are silently skipped by the upgrade
+// pipeline — customers are frequently surprised to find them orphaned after a blue/green rollout.
+func checkStaleNodePools(result *Result, ocmClient OCMClient, cluster *cmv1.Cluster) error {
+	nodePools, err := ocmClient.GetNodePools(cluster.ID())
+	if err != nil {
+		return fmt.Errorf("failed to list node pools: %w", err)
+	}
+
+	clusterVersion := cluster.OpenshiftVersion()
+
+	var staleNames []string
+	for _, np := range nodePools {
+		if np.Autoscaling() != nil {
+			continue
+		}
+		if np.Replicas() != 0 {
+			continue
+		}
+		npVersion := ""
+		if v := np.Version(); v != nil {
+			npVersion = v.RawID()
+		}
+		if npVersion != "" && npVersion != clusterVersion {
+			staleNames = append(staleNames, fmt.Sprintf("  - %s (version %s)", np.ID(), npVersion))
+		}
+	}
+
+	if len(staleNames) == 0 {
+		return nil
+	}
+
+	result.AddFinding(Finding{
+		Severity:   SeverityWarning,
+		ReasonCode: ReasonStaleNodePools,
+		Owner:      OwnerCustomer,
+		Summary: fmt.Sprintf(
+			"%d machine pool(s) with 0 replicas are on an older version and will not be automatically upgraded",
+			len(staleNames)),
+		Detail: fmt.Sprintf(
+			"The following machine pools are parked at 0 replicas on a version older than the cluster (%s). "+
+				"The upgrade pipeline does not process pools with no running nodes, so they will remain "+
+				"on their current version until explicitly upgraded or deleted.\n\nAffected pools:\n%s",
+			clusterVersion, strings.Join(staleNames, "\n")),
+		Action: "Schedule an explicit upgrade policy for each pool, or delete pools that are no longer needed: " +
+			"rosa delete machinepool -c <cluster> --machinepool <pool-id>",
+	})
+
+	return nil
 }

@@ -31,6 +31,7 @@ type mockOCMClient struct {
 	scheduledPolicy       *cmv1.UpgradePolicy
 	scheduledState        *cmv1.UpgradePolicyState
 	upgradePolicies       []*cmv1.UpgradePolicy
+	nodePools             []*cmv1.NodePool
 	gates                 []*cmv1.VersionGate
 	gateAgreements        []*cmv1.VersionGateAgreement
 	err                   error
@@ -46,6 +47,10 @@ func (m *mockOCMClient) GetScheduledUpgrade(string) (*cmv1.UpgradePolicy, *cmv1.
 
 func (m *mockOCMClient) GetUpgradePolicies(string) ([]*cmv1.UpgradePolicy, error) {
 	return m.upgradePolicies, m.err
+}
+
+func (m *mockOCMClient) GetNodePools(string) ([]*cmv1.NodePool, error) {
+	return m.nodePools, m.err
 }
 
 func (m *mockOCMClient) ListAllOcpGates(string) ([]*cmv1.VersionGate, error) {
@@ -1016,4 +1021,83 @@ func TestTargetVersion_MinorOnly_ExcludesPrerelease(t *testing.T) {
 		t.Error("expected NOT eligible — minor-only target should not match a prerelease")
 	}
 	assertFinding(t, result, ReasonTargetNotAvailable, SeverityBlocker)
+}
+
+// --- Stale node pool tests ---
+
+func mustBuildNodePool(id, version string, replicas int) *cmv1.NodePool {
+	b := cmv1.NewNodePool().ID(id).Replicas(replicas)
+	if version != "" {
+		b = b.Version(cmv1.NewVersion().ID("openshift-v" + version).RawID(version))
+	}
+	np, err := b.Build()
+	if err != nil {
+		panic(err)
+	}
+	return np
+}
+
+func TestStaleNodePools_WarningWhenZeroReplicaOldVersion(t *testing.T) {
+	cluster := readyHCPCluster("4.19.23", "stable", "4.20.0")
+	stalePool := mustBuildNodePool("mp01-41827-m64", "4.18.27", 0)
+	activePool := mustBuildNodePool("mp01-41923-m64", "4.19.23", 3)
+
+	mock := &mockOCMClient{
+		nodePools:      []*cmv1.NodePool{stalePool, activePool},
+		gates:          []*cmv1.VersionGate{},
+		gateAgreements: []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Stale pools are a warning, not a blocker — cluster stays eligible
+	if !result.Eligible {
+		t.Error("expected ELIGIBLE — stale pools are a warning, not a blocker")
+	}
+	assertFinding(t, result, ReasonStaleNodePools, SeverityWarning)
+}
+
+func TestStaleNodePools_NoWarningWhenAllPoolsCurrent(t *testing.T) {
+	cluster := readyHCPCluster("4.19.23", "stable", "4.20.0")
+	currentPool := mustBuildNodePool("workers", "4.19.23", 3)
+
+	mock := &mockOCMClient{
+		nodePools:      []*cmv1.NodePool{currentPool},
+		gates:          []*cmv1.VersionGate{},
+		gateAgreements: []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, f := range result.Findings {
+		if f.ReasonCode == ReasonStaleNodePools {
+			t.Error("expected no STALE_NODE_POOLS finding when all pools are current")
+		}
+	}
+}
+
+func TestStaleNodePools_NoWarningForClassicCluster(t *testing.T) {
+	cluster := readyClassicCluster("4.19.23", "stable", "4.20.0")
+	// Classic clusters don't have NodePools — the check should not run
+	mock := &mockOCMClient{
+		gates:          []*cmv1.VersionGate{},
+		gateAgreements: []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, f := range result.Findings {
+		if f.ReasonCode == ReasonStaleNodePools {
+			t.Error("expected no STALE_NODE_POOLS finding for classic clusters")
+		}
+	}
 }

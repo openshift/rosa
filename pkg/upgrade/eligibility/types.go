@@ -43,6 +43,7 @@ const (
 	ReasonGateUnacked        ReasonCode = "GATE_UNACKED"
 	ReasonTargetNotAvailable ReasonCode = "TARGET_NOT_AVAILABLE"
 	ReasonAtLatestVersion    ReasonCode = "AT_LATEST_VERSION"
+	ReasonStaleNodePools     ReasonCode = "STALE_NODE_POOLS"
 )
 
 type Finding struct {
