@@ -28,6 +28,7 @@ import (
 	"github.com/openshift/rosa/pkg/machinepool"
 	"github.com/openshift/rosa/pkg/ocm"
 	"github.com/openshift/rosa/pkg/rosa"
+	"github.com/openshift/rosa/pkg/upgrade/eligibility"
 )
 
 var Cmd = &cobra.Command{
@@ -86,10 +87,24 @@ func runWithRuntime(r *rosa.Runtime) error {
 
 	r.Reporter.Debugf("Loading upgrades for cluster id '%s'", cluster.ID())
 	if ocm.IsHyperShiftCluster(cluster) {
-		return describeHypershiftUpgrades(r, cluster.ID(), args.nodePool)
+		if err := describeHypershiftUpgrades(r, cluster.ID(), args.nodePool); err != nil {
+			return err
+		}
 	} else {
-		return describeClassicUpgrades(r, cluster.ID())
+		if err := describeClassicUpgrades(r, cluster.ID()); err != nil {
+			return err
+		}
 	}
+
+	fmt.Println()
+	r.Reporter.Debugf("Checking upgrade eligibility for cluster '%s'", clusterKey)
+	result, err := eligibility.CheckAll(eligibility.NewOCMClient(r.OCMClient), cluster, "")
+	if err != nil {
+		r.Reporter.Warnf("Could not check upgrade eligibility: %v", err)
+		return nil
+	}
+	eligibility.PrintHumanReadable(result)
+	return nil
 }
 
 func describeHypershiftUpgrades(r *rosa.Runtime, clusterID string, nodePoolID string) error {
