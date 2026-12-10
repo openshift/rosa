@@ -19,6 +19,7 @@ package eligibility
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 
 	"github.com/openshift/rosa/pkg/ocm"
 )
+
+const eolWarningDays = ocm.CloseToEolDays
 
 var validVersion = regexp.MustCompile(`^\d+\.\d+(\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)?$`)
 
@@ -70,6 +73,10 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 		return result, err
 	}
 
+	if err := checkVersionEOL(result, ocmClient, cluster); err != nil {
+		return result, err
+	}
+
 	if err := checkLimitedSupport(result, ocmClient, cluster); err != nil {
 		return result, err
 	}
@@ -103,6 +110,45 @@ func checkClusterState(result *Result, cluster *cmv1.Cluster) error {
 			Action:     "Wait for the cluster to reach 'ready' state, or contact support if it is stuck.",
 		})
 	}
+	return nil
+}
+
+// checkVersionEOL warns if the cluster's current version has reached or is approaching end of life.
+// Past-EOL and approaching-EOL are both warnings (not blockers) because upgrading IS the fix.
+func checkVersionEOL(result *Result, ocmClient OCMClient, cluster *cmv1.Cluster) error {
+	version := cluster.OpenshiftVersion()
+	channelGroup := ""
+	if v := cluster.Version(); v != nil {
+		channelGroup = v.ChannelGroup()
+	}
+	isHCP := cluster.Hypershift().Enabled()
+
+	// Check if already past EOL (daysAway = 0).
+	if err := ocmClient.IsVersionCloseToEolWithTopology(0, version, channelGroup, isHCP); err != nil {
+		result.AddFinding(Finding{
+			Severity:   SeverityWarning,
+			ReasonCode: ReasonVersionEOL,
+			Owner:      OwnerCustomer,
+			Summary:    "Cluster version has reached end of life",
+			Detail:     "This version is no longer supported. Upgrading resolves this condition.",
+			Action:     "Upgrade to a supported version as soon as possible.",
+		})
+		return nil
+	}
+
+	// Check if approaching EOL within the standard warning window.
+	if err := ocmClient.IsVersionCloseToEolWithTopology(eolWarningDays, version, channelGroup, isHCP); err != nil {
+		result.AddFinding(Finding{
+			Severity:   SeverityWarning,
+			ReasonCode: ReasonVersionApproachingEOL,
+			Owner:      OwnerCustomer,
+			Summary:    "Cluster version is approaching end of life",
+			Detail: "This version will reach end of life within " + strconv.Itoa(eolWarningDays) + " days. " +
+				"Plan an upgrade to a supported version soon.",
+			Action: "Schedule an upgrade to a supported version before the end-of-life date.",
+		})
+	}
+
 	return nil
 }
 

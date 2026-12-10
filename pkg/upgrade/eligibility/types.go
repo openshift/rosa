@@ -36,13 +36,15 @@ const (
 type ReasonCode string
 
 const (
-	ReasonClusterNotReady    ReasonCode = "CLUSTER_NOT_READY"
-	ReasonLimitedSupport     ReasonCode = "LIMITED_SUPPORT"
-	ReasonLimitedSupportEOL  ReasonCode = "LIMITED_SUPPORT_EOL_VERSION"
-	ReasonUpgradeInFlight    ReasonCode = "UPGRADE_IN_FLIGHT"
-	ReasonGateUnacked        ReasonCode = "GATE_UNACKED"
-	ReasonTargetNotAvailable ReasonCode = "TARGET_NOT_AVAILABLE"
-	ReasonAtLatestVersion    ReasonCode = "AT_LATEST_VERSION"
+	ReasonClusterNotReady       ReasonCode = "CLUSTER_NOT_READY"
+	ReasonLimitedSupport        ReasonCode = "LIMITED_SUPPORT"
+	ReasonLimitedSupportEOL     ReasonCode = "LIMITED_SUPPORT_EOL_VERSION"
+	ReasonUpgradeInFlight       ReasonCode = "UPGRADE_IN_FLIGHT"
+	ReasonGateUnacked           ReasonCode = "GATE_UNACKED"
+	ReasonTargetNotAvailable    ReasonCode = "TARGET_NOT_AVAILABLE"
+	ReasonAtLatestVersion       ReasonCode = "AT_LATEST_VERSION"
+	ReasonVersionEOL            ReasonCode = "VERSION_EOL"
+	ReasonVersionApproachingEOL ReasonCode = "VERSION_APPROACHING_EOL"
 )
 
 type Finding struct {

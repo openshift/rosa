@@ -28,6 +28,7 @@ type OCMClient interface {
 	GetUpgradePolicies(clusterID string) ([]*cmv1.UpgradePolicy, error)
 	ListAllOcpGates(version string) ([]*cmv1.VersionGate, error)
 	ListGateAgreements(clusterID string) ([]*cmv1.VersionGateAgreement, error)
+	IsVersionCloseToEolWithTopology(daysAway int, version, channelGroup string, isHCP bool) error
 }
 
 type ocmClientAdapter struct {
@@ -59,4 +60,10 @@ func (a *ocmClientAdapter) ListAllOcpGates(version string) ([]*cmv1.VersionGate,
 
 func (a *ocmClientAdapter) ListGateAgreements(clusterID string) ([]*cmv1.VersionGateAgreement, error) {
 	return a.client.ListGateAgreements(clusterID)
+}
+
+func (a *ocmClientAdapter) IsVersionCloseToEolWithTopology(
+	daysAway int, version, channelGroup string, isHCP bool,
+) error {
+	return a.client.IsVersionCloseToEolWithTopology(daysAway, version, channelGroup, isHCP)
 }

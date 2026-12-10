@@ -34,6 +34,7 @@ type mockOCMClient struct {
 	gates                 []*cmv1.VersionGate
 	gateAgreements        []*cmv1.VersionGateAgreement
 	err                   error
+	eolErr                error // returned by IsVersionCloseToEolWithTopology when set
 }
 
 func (m *mockOCMClient) GetLimitedSupportReasons(string) ([]*cmv1.LimitedSupportReason, error) {
@@ -54,6 +55,10 @@ func (m *mockOCMClient) ListAllOcpGates(string) ([]*cmv1.VersionGate, error) {
 
 func (m *mockOCMClient) ListGateAgreements(string) ([]*cmv1.VersionGateAgreement, error) {
 	return m.gateAgreements, m.err
+}
+
+func (m *mockOCMClient) IsVersionCloseToEolWithTopology(int, string, string, bool) error {
+	return m.eolErr
 }
 
 // --- helpers ---
