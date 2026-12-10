@@ -119,7 +119,7 @@ func run(cmd *cobra.Command, _ []string) {
 			fmt.Printf("Target:  %s\n", result.TargetVersion)
 		}
 		fmt.Println()
-		eligibility.PrintHumanReadable(result)
+		fmt.Print(eligibility.FormatHumanReadable(result))
 	}
 
 	if !result.Eligible {

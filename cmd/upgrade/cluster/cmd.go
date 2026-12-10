@@ -737,7 +737,7 @@ func runPreUpgradeChecks(r *rosa.Runtime, cluster *cmv1.Cluster, targetVersion s
 		return false
 	}
 
-	eligibility.PrintHumanReadable(res.result)
+	fmt.Print(eligibility.FormatHumanReadable(res.result))
 
 	if !res.result.Eligible {
 		if !confirm.Prompt(false, "Cluster has upgrade eligibility blockers. Proceed anyway?") {
