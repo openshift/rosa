@@ -4,15 +4,8 @@
 package e2e
 
 import (
-	"fmt"
-	"slices"
-	"sort"
-	"time"
-
-	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/openshift-online/ocm-common/pkg/test/vpc_client"
 
 	"github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/rosa"
@@ -21,13 +14,21 @@ import (
 	"github.com/openshift/rosa/tests/utils/config"
 	"github.com/openshift/rosa/tests/utils/constants"
 	"github.com/openshift/rosa/tests/utils/exec/rosacli"
-	"github.com/openshift/rosa/tests/utils/handler"
 	"github.com/openshift/rosa/tests/utils/helper"
 )
 
+// The specs in this file assert CLI exit status and OCM read-back only. They never wait
+// for a worker to register and never poll EC2, so a worker that fails to register cannot
+// hide whether the CLI and OCM handled a day-2 tag edit correctly.
+//
+// The two specs that edit node-pool tags each create and delete their own zero-replica
+// pool, so no spec here mutates a pool it shares with another; see createDay2TagPool.
+// The remaining specs only read an existing fixture pool, or name one in an edit the CLI
+// rejects before it writes anything to OCM. Cluster tags are shared, so every spec that
+// edits them registers its restore before its first edit and verifies the restore against
+// OCM. The CI runner starts the suite serially (no --procs/-p), so those restores cannot
+// race.
 var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
-	// TODO(ROSAENG-74663): AWS worker tag deletion assertions are pending the
-	// AWS managed policy update. Removal and clear tests assert OCM state only.
 	var cli *rosacli.Client
 	var runtime *rosa.Runtime
 	var clusterKey string
@@ -48,12 +49,12 @@ var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
 		DeferCleanup(runtime.Cleanup)
 	})
 
-	It("adds and updates cluster tags on existing workers without a rollout",
+	It("adds and updates cluster tags and propagates them to node pools in OCM",
 		labels.Feature.Cluster, labels.High, func() {
 			if !hosted || !supported {
 				Skip("requires a ROSA HCP 4.20+ fixture")
 			}
-			vpc, poolID, workerIDs := createDay2TagWorkerPool(cli, clusterKey)
+			poolID := existingFixtureNodePoolID(cli, clusterKey)
 			original, err := runtime.OCMClient.GetClusterUserTags(clusterKey)
 			Expect(err).NotTo(HaveOccurred(), "read original cluster customer tags")
 			const key = "ROSA Day2 Cluster"
@@ -66,33 +67,26 @@ var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
 				out, restoreErr := cli.Cluster.EditCluster(clusterKey,
 					"--tags", aws.FormatUserTagsList(original))
 				Expect(restoreErr).NotTo(HaveOccurred(), "restore cluster tags: %s", out.String())
+				eventuallyClusterTags(runtime, clusterKey).Should(Equal(original),
+					"OCM cluster tags should match the original set after the restore")
 			})
 
-			var lastValue string
 			for _, value := range []string{"Finance Team", "Platform Team"} {
-				lastValue = value
 				desired := copyTagSet(original)
 				desired[key] = value
 				out, editErr := cli.Cluster.EditCluster(clusterKey,
 					"--tags", aws.FormatUserTagsList(desired))
 				Expect(editErr).NotTo(HaveOccurred(), "set cluster tag %q=%q: %s", key, value, out.String())
-				Eventually(func() (map[string]string, error) {
-					return runtime.OCMClient.GetClusterUserTags(clusterKey)
-				}, 5*time.Minute, 15*time.Second).Should(Equal(desired),
+				eventuallyClusterTags(runtime, clusterKey).Should(Equal(desired),
 					"OCM cluster tags should contain %q=%q", key, value)
-				Eventually(func() (map[string]string, error) {
-					return runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
-				}, 5*time.Minute, 15*time.Second).Should(HaveKeyWithValue(key, value),
+				eventuallyPoolTags(runtime, clusterKey, poolID).Should(HaveKeyWithValue(key, value),
 					"OCM pool %s should inherit cluster tag %q=%q", poolID, key, value)
 			}
-			expectDay2WorkerTag(vpc, clusterKey, poolID, workerIDs, key, lastValue)
 
 			out, err := cli.Cluster.EditCluster(clusterKey,
 				"--tags", aws.FormatUserTagsList(original))
 			Expect(err).NotTo(HaveOccurred(), "remove temporary cluster tag %q: %s", key, out.String())
-			Eventually(func() (map[string]string, error) {
-				return runtime.OCMClient.GetClusterUserTags(clusterKey)
-			}, 5*time.Minute, 15*time.Second).Should(Equal(original),
+			eventuallyClusterTags(runtime, clusterKey).Should(Equal(original),
 				"OCM cluster tags should match original set after omitting %q", key)
 		})
 
@@ -107,66 +101,66 @@ var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
 				out, restoreErr := cli.Cluster.EditCluster(clusterKey,
 					"--tags", aws.FormatUserTagsList(original))
 				Expect(restoreErr).NotTo(HaveOccurred(), "restore cleared cluster tags: %s", out.String())
+				eventuallyClusterTags(runtime, clusterKey).Should(Equal(original),
+					"OCM cluster tags should match the original set after the restore")
 			})
 
 			const key = "ROSA Day2 Cluster Clear"
+			Expect(original).NotTo(HaveKey(key), "cluster fixture must not already contain test tag %q", key)
 			desired := copyTagSet(original)
 			desired[key] = "temporary"
 			out, err := cli.Cluster.EditCluster(clusterKey, "--tags", aws.FormatUserTagsList(desired))
 			Expect(err).NotTo(HaveOccurred(), "seed cluster tag before clearing: %s", out.String())
-			Eventually(func() (map[string]string, error) {
-				return runtime.OCMClient.GetClusterUserTags(clusterKey)
-			}, 5*time.Minute, 15*time.Second).Should(Equal(desired), "seeded cluster tags should persist")
+			eventuallyClusterTags(runtime, clusterKey).Should(Equal(desired),
+				"seeded cluster tags should persist")
 
 			out, err = cli.Cluster.EditCluster(clusterKey, "--tags", "")
 			Expect(err).NotTo(HaveOccurred(), "clear all customer cluster tags: %s", out.String())
-			Eventually(func() (map[string]string, error) {
-				return runtime.OCMClient.GetClusterUserTags(clusterKey)
-			}, 5*time.Minute, 15*time.Second).Should(BeEmpty(), "OCM cluster customer tags should be empty")
+			eventuallyClusterTags(runtime, clusterKey).Should(BeEmpty(),
+				"OCM cluster customer tags should be empty")
 		})
 
-	It("adds and updates pool tags on existing workers and removes overrides in OCM",
+	It("adds and updates pool tag overrides and removes them in OCM",
 		labels.Feature.Machinepool, labels.High, func() {
 			if !hosted || !supported {
 				Skip("requires a ROSA HCP 4.20+ fixture")
 			}
-			vpc, poolID, workerIDs := createDay2TagWorkerPool(cli, clusterKey)
+			poolID := createDay2TagPool(cli, clusterKey)
 			clusterTags, err := runtime.OCMClient.GetClusterUserTags(clusterKey)
 			Expect(err).NotTo(HaveOccurred(), "read inherited cluster customer tags")
 			poolTags, err := runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
 			Expect(err).NotTo(HaveOccurred(), "read original pool customer tags for %s", poolID)
 			original := tagging.PoolOverrides(clusterTags, poolTags)
-			DeferCleanup(func() {
-				out, restoreErr := cli.MachinePool.EditMachinePool(clusterKey, poolID,
-					"--tags", aws.FormatUserTagsList(original))
-				Expect(restoreErr).NotTo(HaveOccurred(), "restore pool overrides: %s", out.String())
-			})
-
 			const key = "ROSA Day2 Pool"
-			var lastValue string
+			// A second override that every edit keeps, so removing `key` stays a partial
+			// removal. Without it the final edit would send an empty set, which the CLI
+			// treats as clear-all, and this spec would stop covering anything the
+			// clear-overrides spec below does not already cover.
+			const keeper = "ROSA Day2 Pool Keep"
+			Expect(original).To(BeEmpty(),
+				"a freshly created pool %s should expose no overrides of its own", poolID)
+			// No tag restore is registered: the pool belongs to this spec and
+			// createDay2TagPool's cleanup deletes it, so a restore would only add a
+			// no-op edit that could fail after the real assertions have passed.
+
 			for _, value := range []string{"Finance Team", "Platform Team"} {
-				lastValue = value
 				desired := copyTagSet(original)
+				desired[keeper] = "keep"
 				desired[key] = value
 				out, editErr := cli.MachinePool.EditMachinePool(clusterKey, poolID,
 					"--tags", aws.FormatUserTagsList(desired))
 				Expect(editErr).NotTo(HaveOccurred(), "set pool tag %q=%q: %s", key, value, out.String())
-				Eventually(func() (map[string]string, error) {
-					current, readErr := runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
-					return tagging.PoolOverrides(clusterTags, current), readErr
-				}, 5*time.Minute, 15*time.Second).Should(Equal(desired),
+				eventuallyPoolOverrides(runtime, clusterKey, poolID, clusterTags).Should(Equal(desired),
 					"OCM pool overrides should contain %q=%q", key, value)
 			}
-			expectDay2WorkerTag(vpc, clusterKey, poolID, workerIDs, key, lastValue)
 
+			retained := copyTagSet(original)
+			retained[keeper] = "keep"
 			out, err := cli.MachinePool.EditMachinePool(clusterKey, poolID,
-				"--tags", aws.FormatUserTagsList(original))
+				"--tags", aws.FormatUserTagsList(retained))
 			Expect(err).NotTo(HaveOccurred(), "remove temporary pool tag %q: %s", key, out.String())
-			Eventually(func() (map[string]string, error) {
-				current, readErr := runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
-				return tagging.PoolOverrides(clusterTags, current), readErr
-			}, 5*time.Minute, 15*time.Second).Should(Equal(original),
-				"OCM pool overrides should match original set after omitting %q", key)
+			eventuallyPoolOverrides(runtime, clusterKey, poolID, clusterTags).Should(Equal(retained),
+				"OCM pool overrides should drop %q and keep %q", key, keeper)
 		})
 
 	It("clears pool overrides in OCM while retaining inherited cluster tags",
@@ -174,38 +168,76 @@ var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
 			if !hosted || !supported {
 				Skip("requires a ROSA HCP 4.20+ fixture")
 			}
-			pools, err := cli.MachinePool.ListAndReflectNodePools(clusterKey)
-			Expect(err).NotTo(HaveOccurred(), "list node pools before clearing overrides")
-			Expect(pools.NodePools).NotTo(BeEmpty(), "fixture needs a node pool to clear overrides")
-			poolID := pools.NodePools[0].ID
-			clusterTags, err := runtime.OCMClient.GetClusterUserTags(clusterKey)
-			Expect(err).NotTo(HaveOccurred(), "read inherited cluster customer tags before pool clear")
+			// The spec seeds its own cluster tag so that "inherited" has a value it knows.
+			// Against the fixture's tags alone a cleared pool could equal the cluster by
+			// both being empty, which would prove nothing. The pool then overrides that
+			// same key with a different value, so the override is visible through
+			// tagging.PoolOverrides, and clearing has a specific value to fall back to.
+			poolID := createDay2TagPool(cli, clusterKey)
+			originalClusterTags, err := runtime.OCMClient.GetClusterUserTags(clusterKey)
+			Expect(err).NotTo(HaveOccurred(), "read original cluster customer tags before pool clear")
 			poolTags, err := runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
 			Expect(err).NotTo(HaveOccurred(), "read original pool customer tags before clear")
-			original := tagging.PoolOverrides(clusterTags, poolTags)
-			DeferCleanup(func() {
-				out, restoreErr := cli.MachinePool.EditMachinePool(clusterKey, poolID,
-					"--tags", aws.FormatUserTagsList(original))
-				Expect(restoreErr).NotTo(HaveOccurred(), "restore cleared pool overrides: %s", out.String())
-			})
+			Expect(tagging.PoolOverrides(originalClusterTags, poolTags)).To(BeEmpty(),
+				"a freshly created pool %s should expose no overrides of its own", poolID)
 
 			const key = "ROSA Day2 Pool Clear"
-			desired := copyTagSet(original)
-			desired[key] = "temporary"
-			out, err := cli.MachinePool.EditMachinePool(clusterKey, poolID,
-				"--tags", aws.FormatUserTagsList(desired))
-			Expect(err).NotTo(HaveOccurred(), "seed pool tag before clearing: %s", out.String())
-			Eventually(func() (map[string]string, error) {
-				current, readErr := runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
-				return tagging.PoolOverrides(clusterTags, current), readErr
-			}, 5*time.Minute, 15*time.Second).Should(Equal(desired), "seeded pool overrides should persist")
+			const inheritedValue = "from the cluster"
+			const overrideValue = "from the pool"
+			Expect(originalClusterTags).NotTo(HaveKey(key),
+				"cluster fixture must not already contain test tag %q", key)
+
+			// Registered before the cluster edit below, so the shared cluster tags go back
+			// even if a later assertion fails. Ginkgo runs cleanups last-registered first,
+			// so this one runs while the pool still exists and can confirm the pool stops
+			// inheriting the tag once the cluster no longer carries it.
+			DeferCleanup(func() {
+				out, restoreErr := cli.Cluster.EditCluster(clusterKey,
+					"--tags", aws.FormatUserTagsList(originalClusterTags))
+				Expect(restoreErr).NotTo(HaveOccurred(), "restore cluster tags: %s", out.String())
+				eventuallyClusterTags(runtime, clusterKey).Should(Equal(originalClusterTags),
+					"OCM cluster tags should match the original set after the restore")
+				if CurrentSpecReport().Failed() {
+					// The body may have stopped with the override still stored, in which
+					// case the pool keeps its own value for the key and this check could
+					// only time out and bury the real failure.
+					return
+				}
+				eventuallyPoolTags(runtime, clusterKey, poolID).ShouldNot(HaveKey(key),
+					"pool %s should stop inheriting %q once the cluster no longer carries it",
+					poolID, key)
+			})
+
+			seededClusterTags := copyTagSet(originalClusterTags)
+			seededClusterTags[key] = inheritedValue
+			out, err := cli.Cluster.EditCluster(clusterKey,
+				"--tags", aws.FormatUserTagsList(seededClusterTags))
+			Expect(err).NotTo(HaveOccurred(),
+				"seed cluster tag %q=%q: %s", key, inheritedValue, out.String())
+			eventuallyClusterTags(runtime, clusterKey).Should(Equal(seededClusterTags),
+				"OCM cluster tags should contain %q=%q", key, inheritedValue)
+			eventuallyPoolTags(runtime, clusterKey, poolID).
+				Should(HaveKeyWithValue(key, inheritedValue),
+					"pool %s should inherit cluster tag %q=%q", poolID, key, inheritedValue)
+
+			override := map[string]string{key: overrideValue}
+			out, err = cli.MachinePool.EditMachinePool(clusterKey, poolID,
+				"--tags", aws.FormatUserTagsList(override))
+			Expect(err).NotTo(HaveOccurred(),
+				"override inherited tag %q with %q: %s", key, overrideValue, out.String())
+			eventuallyPoolOverrides(runtime, clusterKey, poolID, seededClusterTags).
+				Should(Equal(override),
+					"OCM should record %q=%q as an override on pool %s", key, overrideValue, poolID)
+			eventuallyPoolTags(runtime, clusterKey, poolID).
+				Should(HaveKeyWithValue(key, overrideValue),
+					"the pool value should win over the inherited one while the override exists")
 
 			out, err = cli.MachinePool.EditMachinePool(clusterKey, poolID, "--tags", "")
 			Expect(err).NotTo(HaveOccurred(), "clear all pool overrides: %s", out.String())
-			Eventually(func() (map[string]string, error) {
-				return runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
-			}, 5*time.Minute, 15*time.Second).Should(Equal(clusterTags),
-				"OCM pool tags should contain only inherited cluster tags after clearing overrides")
+			eventuallyPoolTags(runtime, clusterKey, poolID).Should(Equal(seededClusterTags),
+				"pool %s should show exactly the cluster tags once its overrides are cleared", poolID)
+			eventuallyPoolOverrides(runtime, clusterKey, poolID, seededClusterTags).Should(BeEmpty(),
+				"pool %s should store no overrides after clearing", poolID)
 		})
 
 	It("rejects cluster and machine-pool tags on classic clusters", labels.Feature.Cluster,
@@ -232,15 +264,12 @@ var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
 			if !hosted || supported {
 				Skip("requires a ROSA HCP pre-4.20 fixture")
 			}
-			pools, err := cli.MachinePool.ListAndReflectNodePools(clusterKey)
-			Expect(err).NotTo(HaveOccurred(), "list node pools on pre-4.20 fixture")
-			Expect(pools.NodePools).NotTo(BeEmpty(), "pre-4.20 fixture needs a node pool")
+			poolID := existingFixtureNodePoolID(cli, clusterKey)
 			out, editErr := cli.Cluster.EditCluster(clusterKey, "--tags", "day2:test")
 			Expect(editErr).To(HaveOccurred(), "reject pre-4.20 cluster tag edit: %s", out.String())
 			Expect(out.String()).To(ContainSubstring("4.20.0"),
 				"cluster error should state minimum supported version")
-			out, editErr = cli.MachinePool.EditMachinePool(clusterKey, pools.NodePools[0].ID,
-				"--tags", "day2:test")
+			out, editErr = cli.MachinePool.EditMachinePool(clusterKey, poolID, "--tags", "day2:test")
 			Expect(editErr).To(HaveOccurred(), "reject pre-4.20 node-pool tag edit: %s", out.String())
 			Expect(out.String()).To(ContainSubstring("4.20.0"),
 				"node-pool error should state minimum supported version")
@@ -251,12 +280,10 @@ var _ = Describe("HCP day-2 AWS tags", labels.Runtime.Day2, func() {
 			if !hosted || !supported {
 				Skip("requires a ROSA HCP 4.20+ fixture")
 			}
-			pools, err := cli.MachinePool.ListAndReflectNodePools(clusterKey)
-			Expect(err).NotTo(HaveOccurred(), "list node pools for protected-tag test")
-			Expect(pools.NodePools).NotTo(BeEmpty(), "protected-tag fixture needs a node pool")
+			poolID := existingFixtureNodePoolID(cli, clusterKey)
 			out, editErr := cli.Cluster.EditCluster(clusterKey, "--tags", "red-hat-managed:bad")
 			Expect(editErr).To(HaveOccurred(), "reject protected cluster tag: %s", out.String())
-			out, editErr = cli.MachinePool.EditMachinePool(clusterKey, pools.NodePools[0].ID,
+			out, editErr = cli.MachinePool.EditMachinePool(clusterKey, poolID,
 				"--tags", `"kubernetes.io/cluster/test":bad`)
 			Expect(editErr).To(HaveOccurred(), "reject protected node-pool tag: %s", out.String())
 		})
@@ -271,105 +298,94 @@ func copyTagSet(tags map[string]string) map[string]string {
 	return copy
 }
 
-// createDay2TagWorkerPool creates a fixed-size pool so autoscaling in the fixture
-// cannot change worker identities during tag reconciliation assertions.
-func createDay2TagWorkerPool(cli *rosacli.Client, clusterKey string) (*vpc_client.VPC, string, []string) {
-	pools, err := cli.MachinePool.ListAndReflectNodePools(clusterKey)
-	Expect(err).NotTo(HaveOccurred(), "list node pools for cluster %s", clusterKey)
-	Expect(pools.NodePools).NotTo(BeEmpty(), "cluster %s needs a node pool to choose a subnet", clusterKey)
-	profile := handler.LoadProfileYamlFileByENV()
-	vpc, err := vpc_client.GenerateVPCBySubnet(pools.NodePools[0].Subnet, profile.Region)
-	Expect(err).NotTo(HaveOccurred(), "create AWS VPC client for cluster %s", clusterKey)
-	poolID := helper.GenerateRandomName("day2-tags", 4)
+// createDay2TagPool creates a node pool the calling spec owns, and registers its deletion.
+//
+// The pool must be the spec's own. OCM's effective node-pool view cannot say whether a tag
+// equal to an inherited cluster tag is also stored on the pool, so an edit built from that
+// view drops such a key and OCM deletes the stored override, which no restore and no
+// read-back could detect. On a pool created here there is nothing to lose.
+//
+// Zero replicas: these specs assert CLI and OCM state only, so no node has to register.
+//
+// Subnet and instance type are copied from a node pool of this same cluster, because both
+// defaults are guesses about the fixture. Without --subnet the CLI picks from the cluster's
+// first availability zone, which prompts when that zone holds several eligible private
+// subnets and errors when it holds none. Without --instance-type it sends one hard-coded
+// type, which the CLI then validates against the cluster's region and the account's quota,
+// so it can be unavailable where the fixture's own type demonstrably is not. A value an
+// existing pool already runs on needs no such guess.
+func createDay2TagPool(cli *rosacli.Client, clusterKey string) string {
+	GinkgoHelper()
+	fixturePool := existingFixtureNodePool(cli, clusterKey)
+	Expect(fixturePool.Subnet).NotTo(BeEmpty(),
+		"cluster %s fixture pool %s must report a subnet to copy", clusterKey, fixturePool.ID)
+	Expect(fixturePool.InstanceType).NotTo(BeEmpty(),
+		"cluster %s fixture pool %s must report an instance type to copy", clusterKey, fixturePool.ID)
+	// An HCP node pool name may be at most 15 characters, and GenerateRandomName joins
+	// the prefix and the random suffix with a dash, so the prefix has to leave room for
+	// both: 9 + 1 + 4 here.
+	poolID := helper.GenerateRandomName("d2-ocmtag", 4)
 	out, err := cli.MachinePool.CreateMachinePool(clusterKey, poolID,
-		"--replicas", "1",
-		"--instance-type", pools.NodePools[0].InstanceType,
-		"--subnet", pools.NodePools[0].Subnet,
+		"--replicas", "0",
+		"--subnet", fixturePool.Subnet,
+		"--instance-type", fixturePool.InstanceType,
 		"-y")
-	Expect(err).NotTo(HaveOccurred(), "create fixed-size tag-test pool %s: %s", poolID, out.String())
+	Expect(err).NotTo(HaveOccurred(),
+		"create zero-replica tag-test pool %s in subnet %s as %s: %s",
+		poolID, fixturePool.Subnet, fixturePool.InstanceType, out.String())
+	// Registered as soon as the pool exists, so every later failure still deletes it.
 	DeferCleanup(func() {
 		out, deleteErr := cli.MachinePool.DeleteMachinePool(clusterKey, poolID)
-		Expect(deleteErr).NotTo(HaveOccurred(), "delete tag-test pool %s: %s", poolID, out.String())
+		Expect(deleteErr).NotTo(HaveOccurred(),
+			"delete zero-replica tag-test pool %s: %s", poolID, out.String())
 	})
-	err = cli.MachinePool.WaitForNodePoolReplicasReady(clusterKey, poolID, false,
-		constants.NodePoolCheckPoll, constants.NodePoolCheckTimeout)
-	Expect(err).NotTo(HaveOccurred(), "wait for fixed-size tag-test pool %s to reach one replica", poolID)
-	var running []ec2types.Instance
-	Eventually(func() (int, error) {
-		instances, listErr := vpc.AWSClient.GetInstancesByNodePoolID(poolID, clusterKey)
-		running = runningWorkerInstances(instances)
-		return len(running), listErr
-	}, constants.NodePoolCheckTimeout, constants.NodePoolCheckPoll).Should(Equal(1),
-		"fixed-size tag-test pool %s should have one running worker", poolID)
-	return vpc, poolID, instanceIDs(running)
+	return poolID
 }
 
-// runningWorkerInstances excludes terminated instances that EC2 can still return
-// from DescribeInstances after a worker has been replaced or scaled down.
-func runningWorkerInstances(instances []ec2types.Instance) []ec2types.Instance {
-	running := make([]ec2types.Instance, 0, len(instances))
-	for _, instance := range instances {
-		if instance.State != nil && instance.State.Name == ec2types.InstanceStateNameRunning {
-			running = append(running, instance)
+// existingFixtureNodePool returns a node pool the fixture already has. Specs take its ID to
+// read a pool or to name one in an edit they expect the CLI to reject; createDay2TagPool
+// copies its subnet and instance type. The lowest ID is chosen rather than whichever entry
+// the API happens to list first, so the choice is the same on every run.
+func existingFixtureNodePool(cli *rosacli.Client, clusterKey string) *rosacli.NodePool {
+	GinkgoHelper()
+	pools, err := cli.MachinePool.ListAndReflectNodePools(clusterKey)
+	Expect(err).NotTo(HaveOccurred(), "list node pools for cluster %s", clusterKey)
+	Expect(pools.NodePools).NotTo(BeEmpty(), "cluster %s fixture needs an existing node pool", clusterKey)
+	selected := pools.NodePools[0]
+	for _, pool := range pools.NodePools[1:] {
+		if pool.ID < selected.ID {
+			selected = pool
 		}
 	}
-	return running
+	return selected
 }
 
-// reconcilingWorkerInstances includes pending replacements while excluding
-// stale instances that EC2 still returns after termination.
-func reconcilingWorkerInstances(instances []ec2types.Instance) []ec2types.Instance {
-	workers := make([]ec2types.Instance, 0, len(instances))
-	for _, instance := range instances {
-		if instance.State != nil && (instance.State.Name == ec2types.InstanceStateNamePending ||
-			instance.State.Name == ec2types.InstanceStateNameRunning) {
-			workers = append(workers, instance)
-		}
-	}
-	return workers
+// existingFixtureNodePoolID returns the ID of the pool existingFixtureNodePool selects.
+func existingFixtureNodePoolID(cli *rosacli.Client, clusterKey string) string {
+	GinkgoHelper()
+	return existingFixtureNodePool(cli, clusterKey).ID
 }
 
-// instanceIDs returns sorted EC2 instance IDs for rollout detection.
-func instanceIDs(instances []ec2types.Instance) []string {
-	ids := make([]string, 0, len(instances))
-	for _, instance := range instances {
-		Expect(instance.InstanceId).NotTo(BeNil(), "EC2 worker response must contain an instance ID")
-		ids = append(ids, *instance.InstanceId)
-	}
-	sort.Strings(ids)
-	return ids
+// eventuallyClusterTags polls OCM for the cluster's customer tags.
+func eventuallyClusterTags(runtime *rosa.Runtime, clusterKey string) AsyncAssertion {
+	return Eventually(func() (map[string]string, error) {
+		return runtime.OCMClient.GetClusterUserTags(clusterKey)
+	}, constants.Day2TagOCMTimeout, constants.Day2TagOCMPoll)
 }
 
-// expectDay2WorkerTag waits for EC2 tag reconciliation while checking that worker IDs stay fixed.
-func expectDay2WorkerTag(vpc *vpc_client.VPC, clusterKey, poolID string,
-	workerIDs []string, key, expected string) {
-	Eventually(func() error {
-		instances, err := vpc.AWSClient.GetInstancesByNodePoolID(poolID, clusterKey)
-		if err != nil {
-			return err
-		}
-		instances = reconcilingWorkerInstances(instances)
-		if !slices.Equal(instanceIDs(instances), workerIDs) {
-			return fmt.Errorf("worker instance identities changed during tag edit: before %v, after %v",
-				workerIDs, instanceIDs(instances))
-		}
-		for _, instance := range instances {
-			actual := ""
-			found := false
-			for _, tag := range instance.Tags {
-				if tag.Key != nil && *tag.Key == key {
-					found = true
-					if tag.Value != nil {
-						actual = *tag.Value
-					}
-				}
-			}
-			if (expected == "" && found) || (expected != "" && (!found || actual != expected)) {
-				return fmt.Errorf("instance %s tag %s is %q, expected %q",
-					*instance.InstanceId, key, actual, expected)
-			}
-		}
-		return nil
-	}, constants.Day2TagPropagationTimeout, constants.Day2TagPropagationPoll).Should(Succeed(),
-		"pool %s workers should retain their IDs and have tag %q=%q within the tag propagation timeout", poolID, key, expected)
+// eventuallyPoolTags polls OCM for a node pool's customer tags, inherited ones included.
+func eventuallyPoolTags(runtime *rosa.Runtime, clusterKey, poolID string) AsyncAssertion {
+	return Eventually(func() (map[string]string, error) {
+		return runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
+	}, constants.Day2TagOCMTimeout, constants.Day2TagOCMPoll)
+}
+
+// eventuallyPoolOverrides polls OCM for the customer tags a node pool sets itself,
+// with the tags it only inherits from the cluster removed.
+func eventuallyPoolOverrides(runtime *rosa.Runtime, clusterKey, poolID string,
+	clusterTags map[string]string) AsyncAssertion {
+	return Eventually(func() (map[string]string, error) {
+		current, err := runtime.OCMClient.GetNodePoolUserTags(clusterKey, poolID)
+		return tagging.PoolOverrides(clusterTags, current), err
+	}, constants.Day2TagOCMTimeout, constants.Day2TagOCMPoll)
 }

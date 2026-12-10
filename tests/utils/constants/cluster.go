@@ -95,12 +95,12 @@ const (
 	NodePoolCheckTimeout = 30 * time.Minute
 	NodePoolCheckPoll    = 10 * time.Second
 
-	// Day2TagPropagationTimeout is the maximum time to wait for day-2 AWS
-	// tag edits to propagate through the HCP control plane to EC2 workers.
-	Day2TagPropagationTimeout = 15 * time.Minute
-	// Day2TagPropagationPoll is the interval between EC2 tag checks during
-	// day-2 tag propagation polling.
-	Day2TagPropagationPoll = 15 * time.Second
+	// Day2TagOCMTimeout is the maximum time to wait for OCM to reflect a
+	// day-2 tag edit made through the CLI.
+	Day2TagOCMTimeout = 5 * time.Minute
+	// Day2TagOCMPoll is the interval between OCM read-backs during day-2
+	// tag polling.
+	Day2TagOCMPoll = 15 * time.Second
 )
 
 // disk size
