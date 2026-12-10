@@ -17,46 +17,47 @@ limitations under the License.
 package eligibility
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 )
 
-// PrintHumanReadable renders an eligibility result as formatted text to stdout.
-func PrintHumanReadable(result *Result) {
+// FormatHumanReadable returns an eligibility result rendered as formatted text.
+func FormatHumanReadable(result *Result) string {
+	var b strings.Builder
 	blockerCount := result.BlockerCount()
 
 	if result.Eligible {
-		fmt.Println("Upgrade Eligibility:  ELIGIBLE")
+		b.WriteString("Upgrade Eligibility:  ELIGIBLE\n")
 		if len(result.AvailableUpgrades) > 0 {
-			fmt.Printf("  Available targets: %s\n", strings.Join(result.AvailableUpgrades, ", "))
+			b.WriteString("  Available targets: " + strings.Join(result.AvailableUpgrades, ", ") + "\n")
 		}
 	} else {
-		fmt.Printf("Upgrade Eligibility:  BLOCKED — %d issue(s)\n", blockerCount)
+		b.WriteString("Upgrade Eligibility:  BLOCKED \xe2\x80\x94 " + strconv.Itoa(blockerCount) + " issue(s)\n")
 	}
-	fmt.Println()
+	b.WriteString("\n")
 
 	for _, f := range result.Findings {
 		switch f.Severity {
 		case SeverityBlocker:
-			fmt.Printf("  [BLOCKER] %s (owner: %s)\n", f.Summary, f.Owner)
+			b.WriteString("  [BLOCKER] " + f.Summary + " (owner: " + string(f.Owner) + ")\n")
 		case SeverityWarning:
-			fmt.Printf("  [WARNING] %s (owner: %s)\n", f.Summary, f.Owner)
+			b.WriteString("  [WARNING] " + f.Summary + " (owner: " + string(f.Owner) + ")\n")
 		case SeverityOK:
-			fmt.Printf("  [OK] %s\n", f.Summary)
+			b.WriteString("  [OK] " + f.Summary + "\n")
 		}
 		if f.Detail != "" {
 			for _, line := range strings.Split(f.Detail, "\n") {
-				fmt.Printf("    %s\n", line)
+				b.WriteString("    " + line + "\n")
 			}
 		}
 		if f.Action != "" {
-			fmt.Printf("    Action: %s\n", f.Action)
+			b.WriteString("    Action: " + f.Action + "\n")
 		}
-		fmt.Println()
+		b.WriteString("\n")
 	}
 
 	if len(result.Gates) > 0 {
-		fmt.Println("  Version gates:")
+		b.WriteString("  Version gates:\n")
 		for _, g := range result.Gates {
 			status := "acknowledged"
 			if !g.Acknowledged {
@@ -66,25 +67,26 @@ func PrintHumanReadable(result *Result) {
 			if g.STSOnly {
 				stsTag = " [STS-only]"
 			}
-			fmt.Printf("    - %s — %s%s\n", g.Description, status, stsTag)
+			b.WriteString("    - " + g.Description + " \xe2\x80\x94 " + status + stsTag + "\n")
 		}
-		fmt.Println()
+		b.WriteString("\n")
 	}
 
 	if !result.Eligible {
-		fmt.Println("  Re-run after resolving blockers to verify eligibility.")
-		fmt.Println()
+		b.WriteString("  Re-run after resolving blockers to verify eligibility.\n")
+		b.WriteString("\n")
 	}
 
 	codes := result.ReasonCodes()
+	ts := result.EvaluatedAt.Format("2006-01-02T15:04:05Z")
 	if len(codes) > 0 {
 		codeStrs := make([]string, len(codes))
 		for i, c := range codes {
 			codeStrs[i] = string(c)
 		}
-		fmt.Printf("  Last evaluated: %s  [reason-codes: %s]\n",
-			result.EvaluatedAt.Format("2006-01-02T15:04:05Z"), strings.Join(codeStrs, ", "))
+		b.WriteString("  Last evaluated: " + ts + "  [reason-codes: " + strings.Join(codeStrs, ", ") + "]\n")
 	} else {
-		fmt.Printf("  Last evaluated: %s\n", result.EvaluatedAt.Format("2006-01-02T15:04:05Z"))
+		b.WriteString("  Last evaluated: " + ts + "\n")
 	}
+	return b.String()
 }
