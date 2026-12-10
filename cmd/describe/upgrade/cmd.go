@@ -103,7 +103,7 @@ func runWithRuntime(r *rosa.Runtime) error {
 		r.Reporter.Warnf("Could not check upgrade eligibility: %v", err)
 		return nil
 	}
-	eligibility.PrintHumanReadable(result)
+	fmt.Print(eligibility.FormatHumanReadable(result))
 	return nil
 }
 
