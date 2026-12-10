@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796866567 AS builder
+FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796900342 AS builder
 COPY --chown=1001:0 . .
 
 RUN git config --global --add safe.directory /opt/app-root/src && \
