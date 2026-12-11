@@ -18,6 +18,8 @@ limitations under the License.
 
 package public
 
+type AccountFeatureGateExpansion interface{}
+
 type ClusterExpansion interface{}
 
 type DNSReservationExpansion interface{}
@@ -25,3 +27,5 @@ type DNSReservationExpansion interface{}
 type NodePoolExpansion interface{}
 
 type OidcConfigExpansion interface{}
+
+type OperatorRoleDiscoveryExpansion interface{}

@@ -36,6 +36,11 @@ resources:
               operations:
                 - create
                 - update
+            - path: spec.hostedCluster.autoNode.provisionerConfig.karpenter.azure.clientID
+              goType: string
+              operations:
+                - create
+                - update
             - path: spec.hostedCluster.autoNode.provisionerConfig.karpenter.platform
               goType: string
               operations:
@@ -53,6 +58,16 @@ resources:
                 - update
             - path: spec.hostedCluster.autoscaling.expanders
               goType: array(string)
+              operations:
+                - create
+                - update
+            - path: spec.hostedCluster.autoscaling.kubeClientBurst
+              goType: integer(int32)
+              operations:
+                - create
+                - update
+            - path: spec.hostedCluster.autoscaling.kubeClientQPS
+              goType: integer(int32)
               operations:
                 - create
                 - update
@@ -134,74 +149,31 @@ resources:
               operations:
                 - create
                 - update
+            - path: spec.hostedCluster.configuration.image.allowedRegistriesForImport
+              goType: array(object)
+              operations:
+                - create
+                - update
+            - path: spec.hostedCluster.configuration.image.registrySources.allowedRegistries
+              goType: array(string)
+              operations:
+                - create
+                - update
+            - path: spec.hostedCluster.configuration.image.registrySources.blockedRegistries
+              goType: array(string)
+              operations:
+                - create
+                - update
+            - path: spec.hostedCluster.configuration.image.registrySources.insecureRegistries
+              goType: array(string)
+              operations:
+                - create
+                - update
             - path: spec.hostedCluster.configuration.ingress.componentRoutes
               goType: array(object)
               operations:
                 - create
                 - update
-            - path: spec.hostedCluster.configuration.kubelet.containerLogMaxFiles
-              goType: integer(int32)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.containerLogMaxSize
-              goType: string
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.imageGCHighThresholdPercent
-              goType: integer(int32)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.imageGCLowThresholdPercent
-              goType: integer(int32)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.imageMinimumGCAge
-              goType: string
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.kubeReserved
-              goType: map
-              operations:
-                - create
-            - path: spec.hostedCluster.configuration.kubelet.maxPods
-              goType: integer(int32)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.podPidsLimit
-              goType: integer(int64)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.registryBurst
-              goType: integer(int32)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.registryPullQPS
-              goType: integer(int32)
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.serializeImagePulls
-              goType: boolean
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.streamingConnectionIdleTimeout
-              goType: string
-              operations:
-                - create
-                - update
-            - path: spec.hostedCluster.configuration.kubelet.systemReserved
-              goType: map
-              operations:
-                - create
             - path: spec.hostedCluster.configuration.machineConfig.allowedKernelArguments
               goType: array(string)
               operations:
@@ -226,11 +198,18 @@ resources:
               operations:
                 - create
                 - update
-            - path: spec.hostedCluster.imageContentSources
-              goType: array(object)
+            - path: spec.hostedCluster.dns.baseDomainPrefix
+              goType: string
               operations:
                 - create
-                - update
+            - path: spec.hostedCluster.etcd.managed.backup.aws.kmsKeyARN
+              goType: string
+              operations:
+                - create
+            - path: spec.hostedCluster.etcd.managed.backup.platform
+              goType: string
+              operations:
+                - create
             - path: spec.hostedCluster.networking.allocateNodeCIDRs
               goType: string
               operations:
@@ -377,6 +356,11 @@ resources:
               operations:
                 - create
             - path: spec.properties
+              goType: map
+              operations:
+                - create
+                - update
+            - path: spec.registryAdditionalTrustedCA
               goType: map
               operations:
                 - create

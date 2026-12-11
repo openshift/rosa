@@ -546,10 +546,11 @@ github.com/openshift-online/ocm-sdk-go/statusboard/v1
 github.com/openshift-online/ocm-sdk-go/testing
 github.com/openshift-online/ocm-sdk-go/webrca
 github.com/openshift-online/ocm-sdk-go/webrca/v1
-# github.com/openshift-online/rosa-seaplane-api/api v0.1.25
+# github.com/openshift-online/rosa-seaplane-api/api v0.1.31
 ## explicit; go 1.26.3
+github.com/openshift-online/rosa-seaplane-api/api/v1alpha1
 github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public
-# github.com/openshift-online/rosa-seaplane-api/clientset v0.1.23
+# github.com/openshift-online/rosa-seaplane-api/clientset v0.1.29
 ## explicit; go 1.26.5
 github.com/openshift-online/rosa-seaplane-api/clientset
 github.com/openshift-online/rosa-seaplane-api/clientset/generated
@@ -559,11 +560,11 @@ github.com/openshift-online/rosa-seaplane-api/clientset/pathbind
 github.com/openshift-online/rosa-seaplane-api/clientset/platform
 github.com/openshift-online/rosa-seaplane-api/clientset/rest
 github.com/openshift-online/rosa-seaplane-api/clientset/transport
-# github.com/openshift/api v0.0.0-20260715165912-72066cc9718b
+# github.com/openshift/api v0.0.0-20261123012947-9ac77f18ba5d
 ## explicit; go 1.26.0
 github.com/openshift/api/config/v1
 github.com/openshift/api/operator/v1
-# github.com/openshift/hypershift/api v0.0.0-20260803100438-deb947936de7
+# github.com/openshift/hypershift/api v0.0.0-20261114214040-8401e2dc80dc
 ## explicit; go 1.26.0
 github.com/openshift/hypershift/api/hypershift/v1beta1
 github.com/openshift/hypershift/api/ibmcapi
@@ -644,7 +645,7 @@ golang.org/x/crypto/ssh/internal/bcrypt_pbkdf
 # golang.org/x/mod v0.41.0
 ## explicit; go 1.26.0
 golang.org/x/mod/semver
-# golang.org/x/net v0.61.0
+# golang.org/x/net v0.62.0
 ## explicit; go 1.26.0
 golang.org/x/net/html
 golang.org/x/net/html/atom

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	common "github.com/openshift-online/ocm-common/pkg/aws/validations"
+	public "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
+	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 
 	awscb "github.com/openshift/rosa/pkg/aws/commandbuilder"
 	"github.com/openshift/rosa/pkg/aws/tags"
@@ -82,66 +84,33 @@ func operatorRoleOIDCSubject(serviceAccounts []string) (string, error) {
 	return string(encodedSubject), nil
 }
 
-func getHCPOperatorRoles() []operatorRoleSpec {
-	specs := map[string]operatorRoleSpec{
-		seaplane.SuffixIngress: {
-			ServiceAccounts:   []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"},
-			Description:       "Manages AWS ELBs/NLBs for OpenShift routes",
-		},
-		seaplane.SuffixCloudControllerManager: {
-			ServiceAccounts:   []string{"system:serviceaccount:kube-system:kube-controller-manager"},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAKubeControllerPolicy"},
-			Description:       "Manages load balancers and node lifecycle",
-		},
-		seaplane.SuffixEBSCSI: {
-			ServiceAccounts:   []string{"system:serviceaccount:openshift-cluster-csi-drivers:aws-ebs-csi-driver-controller-sa"},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAAmazonEBSCSIDriverOperatorPolicy"},
-			Description:       "Creates and attaches EBS volumes",
-		},
-		seaplane.SuffixImageRegistry: {
-			ServiceAccounts: []string{
-				"system:serviceaccount:openshift-image-registry:cluster-image-registry-operator",
-				"system:serviceaccount:openshift-image-registry:registry",
-			},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAImageRegistryOperatorPolicy"},
-			Description:       "S3 access for the internal container image registry",
-		},
-		seaplane.SuffixNetworkConfig: {
-			ServiceAccounts:   []string{"system:serviceaccount:openshift-cloud-network-config-controller:cloud-credentials"},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSACloudNetworkConfigOperatorPolicy"},
-			Description:       "Manages ENIs and cloud networking configuration",
-		},
-		seaplane.SuffixControlPlaneOperator: {
-			ServiceAccounts:   []string{"system:serviceaccount:kube-system:control-plane-operator"},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAControlPlaneOperatorPolicy"},
-			Description:       "Control plane operator managing hosted cluster lifecycle",
-		},
-		seaplane.SuffixNodePoolManagement: {
-			ServiceAccounts:   []string{"system:serviceaccount:kube-system:capa-controller-manager"},
-			ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSANodePoolManagementPolicy"},
-			Description:       "Manages worker node pools",
-		},
-		seaplane.SuffixWorkerRole: {
-			ManagedPolicyArns: []string{
-				"arn:aws:iam::aws:policy/service-role/ROSAWorkerInstancePolicy",
-				"arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
-			},
-			Description:  "IAM role for hosted cluster worker node EC2 instances",
-			IsWorkerRole: true,
-		},
+// fetchOperatorRolesFromDiscovery reads the canonical definition set from the
+// platform's OperatorRoleDiscovery singleton. This is the single source of
+// truth — no per-client hardcoding.
+func fetchOperatorRolesFromDiscovery(r *rosa.Runtime) ([]operatorRoleSpec, error) {
+	if r.SeaplaneClient == nil {
+		return nil, fmt.Errorf("seaplane client not initialized — discovery endpoint required")
 	}
-
-	roles := make([]operatorRoleSpec, len(seaplane.OperatorRoleSuffixes()))
-	for i, suffix := range seaplane.OperatorRoleSuffixes() {
-		spec, ok := specs[suffix]
-		if !ok {
-			panic("missing HCP operator role spec for suffix " + suffix)
-		}
-		spec.Name = suffix
-		roles[i] = spec
+	ctx := context.Background()
+	discovery, err := r.SeaplaneClient.SeaplaneV1alpha1().OperatorRoleDiscoveries().Get(ctx, "operator-roles", platform.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get operator role discovery from platform: %w", err)
 	}
-	return roles
+	if len(discovery.Spec.Roles) == 0 {
+		return nil, fmt.Errorf("operator role discovery returned no roles (version %s) — platform misconfiguration", discovery.Spec.Version)
+	}
+	r.Reporter.Infof("Fetched %d operator role definitions version %s from Platform API", len(discovery.Spec.Roles), discovery.Spec.Version)
+	out := make([]operatorRoleSpec, 0, len(discovery.Spec.Roles))
+	for _, role := range discovery.Spec.Roles {
+		out = append(out, operatorRoleSpec{
+			Name:              role.Name,
+			ServiceAccounts:   role.ServiceAccounts,
+			ManagedPolicyArns: role.ManagedPolicyArns,
+			Description:       role.Description,
+			IsWorkerRole:      role.Kind == public.OperatorRoleKindWorker,
+		})
+	}
+	return out, nil
 }
 
 // oidcIssuerDomainFromUrl derives the OIDC issuer domain (host + path, without the
@@ -222,8 +191,13 @@ func runSeaplaneCreateOperatorRoles(r *rosa.Runtime) {
 		return
 	}
 
-	// Get operator roles to create
-	operatorRoles := getHCPOperatorRoles()
+	// Get operator roles to create from platform discovery (D2)
+	operatorRoles, err := fetchOperatorRolesFromDiscovery(r)
+	if err != nil {
+		r.Reporter.Errorf("Failed to retrieve operator role definitions: %v", err)
+		seaplaneExitFn(1)
+		return
+	}
 
 	switch mode {
 	case interactive.ModeAuto:

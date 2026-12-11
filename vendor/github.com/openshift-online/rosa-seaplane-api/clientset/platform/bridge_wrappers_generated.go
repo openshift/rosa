@@ -32,6 +32,97 @@ import (
 	typedclient "github.com/openshift-online/rosa-seaplane-api/clientset/generated/typed/v1alpha1/public"
 )
 
+// AccountFeatureGateInterface is the platform-scoped client for AccountFeatureGate resources.
+// Only operations and options supported by the Seaplane platform API are exposed.
+// Watch is intentionally absent — the platform API does not support the Kubernetes
+// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+type AccountFeatureGateInterface interface {
+	Create(ctx context.Context, obj *v1alpha1.AccountFeatureGate, opts CreateOptions) (*v1alpha1.AccountFeatureGate, error)
+	Update(ctx context.Context, obj *v1alpha1.AccountFeatureGate, opts UpdateOptions) (*v1alpha1.AccountFeatureGate, error)
+	Delete(ctx context.Context, name string, opts DeleteOptions) error
+	Get(ctx context.Context, name string, opts GetOptions) (*v1alpha1.AccountFeatureGate, error)
+	List(ctx context.Context, opts ListOptions) (*v1alpha1.AccountFeatureGateList, error)
+	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts PatchOptions) (*v1alpha1.AccountFeatureGate, error)
+	// WaitUntil polls until condition(obj) returns true, the resource is absent
+	// (condition is called with nil), or the timeout elapses.
+	WaitUntil(ctx context.Context, id string, condition func(*v1alpha1.AccountFeatureGate) bool, interval, timeout time.Duration) error
+}
+
+type accountFeatureGateClient struct {
+	inner typedclient.AccountFeatureGateInterface
+}
+
+func (c *accountFeatureGateClient) Create(ctx context.Context, obj *v1alpha1.AccountFeatureGate, opts CreateOptions) (*v1alpha1.AccountFeatureGate, error) {
+	return c.inner.Create(ctx, obj, metav1.CreateOptions{})
+}
+
+func (c *accountFeatureGateClient) Get(ctx context.Context, name string, opts GetOptions) (*v1alpha1.AccountFeatureGate, error) {
+	return c.inner.Get(ctx, name, metav1.GetOptions{})
+}
+
+func (c *accountFeatureGateClient) List(ctx context.Context, opts ListOptions) (*v1alpha1.AccountFeatureGateList, error) {
+	if opts.Limit < 0 || opts.Limit > 100 {
+		return nil, fmt.Errorf("List: Limit must be between 0 and 100, got %d", opts.Limit)
+	}
+	if opts.Offset < 0 {
+		return nil, fmt.Errorf("List: Offset must be non-negative, got %d", opts.Offset)
+	}
+	mo := metav1.ListOptions{Limit: opts.Limit}
+	if opts.Offset > 0 {
+		mo.Continue = strconv.FormatInt(opts.Offset, 10)
+	}
+	return c.inner.List(ctx, mo)
+}
+
+func (c *accountFeatureGateClient) Update(ctx context.Context, obj *v1alpha1.AccountFeatureGate, opts UpdateOptions) (*v1alpha1.AccountFeatureGate, error) {
+	return c.inner.Update(ctx, obj, metav1.UpdateOptions{})
+}
+
+func (c *accountFeatureGateClient) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts PatchOptions) (*v1alpha1.AccountFeatureGate, error) {
+	return c.inner.Patch(ctx, name, pt, data, metav1.PatchOptions{})
+}
+
+func (c *accountFeatureGateClient) Delete(ctx context.Context, name string, opts DeleteOptions) error {
+	return c.inner.Delete(ctx, name, metav1.DeleteOptions{})
+}
+
+func (c *accountFeatureGateClient) WaitUntil(ctx context.Context, id string, condition func(*v1alpha1.AccountFeatureGate) bool, interval, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	poll := func() (bool, error) {
+		obj, err := c.inner.Get(ctx, id, metav1.GetOptions{})
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				return condition(nil), nil
+			}
+			// Transient server-side errors are retried; only client errors are fatal.
+			if k8serrors.IsServiceUnavailable(err) || k8serrors.IsServerTimeout(err) || k8serrors.IsInternalError(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		return condition(obj), nil
+	}
+	if interval <= 0 {
+		return fmt.Errorf("WaitUntil: interval must be positive, got %v", interval)
+	}
+	if done, err := poll(); err != nil || done {
+		return err
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if done, err := poll(); err != nil || done {
+				return err
+			}
+		}
+	}
+}
+
 // ClusterInterface is the platform-scoped client for Cluster resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
 // Watch is intentionally absent — the platform API does not support the Kubernetes
@@ -406,13 +497,106 @@ func (c *oidcConfigClient) WaitUntil(ctx context.Context, id string, condition f
 	}
 }
 
+// OperatorRoleDiscoveryInterface is the platform-scoped client for OperatorRoleDiscovery resources.
+// Only operations and options supported by the Seaplane platform API are exposed.
+// Watch is intentionally absent — the platform API does not support the Kubernetes
+// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+type OperatorRoleDiscoveryInterface interface {
+	Create(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts CreateOptions) (*v1alpha1.OperatorRoleDiscovery, error)
+	Update(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts UpdateOptions) (*v1alpha1.OperatorRoleDiscovery, error)
+	Delete(ctx context.Context, name string, opts DeleteOptions) error
+	Get(ctx context.Context, name string, opts GetOptions) (*v1alpha1.OperatorRoleDiscovery, error)
+	List(ctx context.Context, opts ListOptions) (*v1alpha1.OperatorRoleDiscoveryList, error)
+	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts PatchOptions) (*v1alpha1.OperatorRoleDiscovery, error)
+	// WaitUntil polls until condition(obj) returns true, the resource is absent
+	// (condition is called with nil), or the timeout elapses.
+	WaitUntil(ctx context.Context, id string, condition func(*v1alpha1.OperatorRoleDiscovery) bool, interval, timeout time.Duration) error
+}
+
+type operatorRoleDiscoveryClient struct {
+	inner typedclient.OperatorRoleDiscoveryInterface
+}
+
+func (c *operatorRoleDiscoveryClient) Create(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts CreateOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
+	return c.inner.Create(ctx, obj, metav1.CreateOptions{})
+}
+
+func (c *operatorRoleDiscoveryClient) Get(ctx context.Context, name string, opts GetOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
+	return c.inner.Get(ctx, name, metav1.GetOptions{})
+}
+
+func (c *operatorRoleDiscoveryClient) List(ctx context.Context, opts ListOptions) (*v1alpha1.OperatorRoleDiscoveryList, error) {
+	if opts.Limit < 0 || opts.Limit > 100 {
+		return nil, fmt.Errorf("List: Limit must be between 0 and 100, got %d", opts.Limit)
+	}
+	if opts.Offset < 0 {
+		return nil, fmt.Errorf("List: Offset must be non-negative, got %d", opts.Offset)
+	}
+	mo := metav1.ListOptions{Limit: opts.Limit}
+	if opts.Offset > 0 {
+		mo.Continue = strconv.FormatInt(opts.Offset, 10)
+	}
+	return c.inner.List(ctx, mo)
+}
+
+func (c *operatorRoleDiscoveryClient) Update(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts UpdateOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
+	return c.inner.Update(ctx, obj, metav1.UpdateOptions{})
+}
+
+func (c *operatorRoleDiscoveryClient) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts PatchOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
+	return c.inner.Patch(ctx, name, pt, data, metav1.PatchOptions{})
+}
+
+func (c *operatorRoleDiscoveryClient) Delete(ctx context.Context, name string, opts DeleteOptions) error {
+	return c.inner.Delete(ctx, name, metav1.DeleteOptions{})
+}
+
+func (c *operatorRoleDiscoveryClient) WaitUntil(ctx context.Context, id string, condition func(*v1alpha1.OperatorRoleDiscovery) bool, interval, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	poll := func() (bool, error) {
+		obj, err := c.inner.Get(ctx, id, metav1.GetOptions{})
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				return condition(nil), nil
+			}
+			// Transient server-side errors are retried; only client errors are fatal.
+			if k8serrors.IsServiceUnavailable(err) || k8serrors.IsServerTimeout(err) || k8serrors.IsInternalError(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		return condition(obj), nil
+	}
+	if interval <= 0 {
+		return fmt.Errorf("WaitUntil: interval must be positive, got %v", interval)
+	}
+	if done, err := poll(); err != nil || done {
+		return err
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if done, err := poll(); err != nil || done {
+				return err
+			}
+		}
+	}
+}
+
 // V1alpha1PublicInterface is the platform-scoped typed client for the seaplane.io/v1alpha1 group.
 type V1alpha1PublicInterface interface {
 	RESTClient() rest.Interface
+	AccountFeatureGates() AccountFeatureGateInterface
 	Clusters() ClusterInterface
 	DNSReservations() DNSReservationInterface
 	NodePools() NodePoolInterface
 	OidcConfigs() OidcConfigInterface
+	OperatorRoleDiscoveries() OperatorRoleDiscoveryInterface
 }
 
 type wrappedV1alpha1 struct {
@@ -426,6 +610,17 @@ func NewV1alpha1PublicClient(inner typedclient.V1alpha1PublicInterface) V1alpha1
 
 func (w *wrappedV1alpha1) RESTClient() rest.Interface {
 	return w.inner.RESTClient()
+}
+
+// ResourcePathRewrites maps generated client resource names to nested API paths.
+func ResourcePathRewrites() map[string]string {
+	return map[string]string{
+		"operator_role_discovery": "seaplane_discovery/role_policy_mapping",
+	}
+}
+
+func (w *wrappedV1alpha1) AccountFeatureGates() AccountFeatureGateInterface {
+	return &accountFeatureGateClient{inner: w.inner.AccountFeatureGates()}
 }
 
 func (w *wrappedV1alpha1) Clusters() ClusterInterface {
@@ -442,4 +637,8 @@ func (w *wrappedV1alpha1) NodePools() NodePoolInterface {
 
 func (w *wrappedV1alpha1) OidcConfigs() OidcConfigInterface {
 	return &oidcConfigClient{inner: w.inner.OidcConfigs()}
+}
+
+func (w *wrappedV1alpha1) OperatorRoleDiscoveries() OperatorRoleDiscoveryInterface {
+	return &operatorRoleDiscoveryClient{inner: w.inner.OperatorRoleDiscoveries()}
 }
