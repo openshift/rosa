@@ -18,9 +18,10 @@ var (
 		scheme.AddKnownTypes(SchemeGroupVersion,
 			&Cluster{}, &ClusterList{},
 			&NodePool{}, &NodePoolList{},
+			&AccountFeatureGate{}, &AccountFeatureGateList{},
 			&ManagementCluster{}, &ManagementClusterList{},
-			&Manifest{}, &ManifestList{},
 			&Placement{}, &PlacementList{},
+			&OperatorRoleDiscovery{}, &OperatorRoleDiscoveryList{},
 		)
 		return nil
 	})

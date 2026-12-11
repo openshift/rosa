@@ -2,6 +2,18 @@
 
 package public
 
+// AccountFeatureSet identifies the baseline collection of feature gates for an account.
+// Individual gates may be overridden in AccountFeatureGateSpec.FeatureGates when the
+// registry permits that override.
+// +kubebuilder:validation:Enum=Default;TechPreviewNoUpgrade;DevPreviewNoUpgrade
+type AccountFeatureSet string
+
+const (
+	AccountFeatureSetDefault              AccountFeatureSet = "Default"
+	AccountFeatureSetTechPreviewNoUpgrade AccountFeatureSet = "TechPreviewNoUpgrade"
+	AccountFeatureSetDevPreviewNoUpgrade  AccountFeatureSet = "DevPreviewNoUpgrade"
+)
+
 // ClusterPhase represents the lifecycle phase of a Cluster.
 // +kubebuilder:validation:Enum=WaitingForPlacement;Provisioning;Ready;Deleting
 type ClusterPhase string
@@ -44,16 +56,6 @@ const (
 	EC2InstanceMetadataHttpTokensOptional EC2InstanceMetadataHttpTokens = "optional"
 )
 
-// ManifestPhase represents the lifecycle phase of a Manifest.
-// +kubebuilder:validation:Enum=Syncing;Applied;Deleting
-type ManifestPhase string
-
-const (
-	ManifestPhaseSyncing  ManifestPhase = "Syncing"
-	ManifestPhaseApplied  ManifestPhase = "Applied"
-	ManifestPhaseDeleting ManifestPhase = "Deleting"
-)
-
 // NodePoolPhase represents the lifecycle phase of a NodePool.
 // +kubebuilder:validation:Enum=WaitingForCluster;Provisioning;Ready;Deleting
 type NodePoolPhase string
@@ -73,6 +75,18 @@ const (
 	OidcConfigPhasePending OidcConfigPhase = "Pending"
 	OidcConfigPhaseReady   OidcConfigPhase = "Ready"
 	OidcConfigPhaseError   OidcConfigPhase = "Error"
+)
+
+// OperatorRoleKind distinguishes the role types clients create for a
+// Seaplane HCP cluster. OperatorRole entries carry OIDC trust subjects
+// (web-identity); WorkerRole is the worker node instance role, trusted by
+// EC2 and paired with an instance profile.
+// +kubebuilder:validation:Enum=OperatorRole;WorkerRole
+type OperatorRoleKind string
+
+const (
+	OperatorRoleKindOperatorRole OperatorRoleKind = "OperatorRole"
+	OperatorRoleKindWorker       OperatorRoleKind = "WorkerRole"
 )
 
 // PlacementPhase represents the lifecycle phase of a Placement.

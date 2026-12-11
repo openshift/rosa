@@ -21,6 +21,133 @@ import (
 	rest "k8s.io/client-go/rest"
 )
 
+// MockAccountFeatureGateInterface is a mock of AccountFeatureGateInterface interface.
+type MockAccountFeatureGateInterface struct {
+	ctrl     *gomock.Controller
+	recorder *MockAccountFeatureGateInterfaceMockRecorder
+	isgomock struct{}
+}
+
+// MockAccountFeatureGateInterfaceMockRecorder is the mock recorder for MockAccountFeatureGateInterface.
+type MockAccountFeatureGateInterfaceMockRecorder struct {
+	mock *MockAccountFeatureGateInterface
+}
+
+// NewMockAccountFeatureGateInterface creates a new mock instance.
+func NewMockAccountFeatureGateInterface(ctrl *gomock.Controller) *MockAccountFeatureGateInterface {
+	mock := &MockAccountFeatureGateInterface{ctrl: ctrl}
+	mock.recorder = &MockAccountFeatureGateInterfaceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockAccountFeatureGateInterface) EXPECT() *MockAccountFeatureGateInterfaceMockRecorder {
+	return m.recorder
+}
+
+// Create mocks base method.
+func (m *MockAccountFeatureGateInterface) Create(ctx context.Context, obj *public.AccountFeatureGate, opts platform.CreateOptions) (*public.AccountFeatureGate, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Create", ctx, obj, opts)
+	ret0, _ := ret[0].(*public.AccountFeatureGate)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Create indicates an expected call of Create.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) Create(ctx, obj, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).Create), ctx, obj, opts)
+}
+
+// Delete mocks base method.
+func (m *MockAccountFeatureGateInterface) Delete(ctx context.Context, name string, opts platform.DeleteOptions) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Delete", ctx, name, opts)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Delete indicates an expected call of Delete.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) Delete(ctx, name, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).Delete), ctx, name, opts)
+}
+
+// Get mocks base method.
+func (m *MockAccountFeatureGateInterface) Get(ctx context.Context, name string, opts platform.GetOptions) (*public.AccountFeatureGate, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", ctx, name, opts)
+	ret0, _ := ret[0].(*public.AccountFeatureGate)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) Get(ctx, name, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).Get), ctx, name, opts)
+}
+
+// List mocks base method.
+func (m *MockAccountFeatureGateInterface) List(ctx context.Context, opts platform.ListOptions) (*public.AccountFeatureGateList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "List", ctx, opts)
+	ret0, _ := ret[0].(*public.AccountFeatureGateList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// List indicates an expected call of List.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) List(ctx, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).List), ctx, opts)
+}
+
+// Patch mocks base method.
+func (m *MockAccountFeatureGateInterface) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts platform.PatchOptions) (*public.AccountFeatureGate, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Patch", ctx, name, pt, data, opts)
+	ret0, _ := ret[0].(*public.AccountFeatureGate)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Patch indicates an expected call of Patch.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) Patch(ctx, name, pt, data, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Patch", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).Patch), ctx, name, pt, data, opts)
+}
+
+// Update mocks base method.
+func (m *MockAccountFeatureGateInterface) Update(ctx context.Context, obj *public.AccountFeatureGate, opts platform.UpdateOptions) (*public.AccountFeatureGate, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Update", ctx, obj, opts)
+	ret0, _ := ret[0].(*public.AccountFeatureGate)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Update indicates an expected call of Update.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) Update(ctx, obj, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).Update), ctx, obj, opts)
+}
+
+// WaitUntil mocks base method.
+func (m *MockAccountFeatureGateInterface) WaitUntil(ctx context.Context, id string, condition func(*public.AccountFeatureGate) bool, interval, timeout time.Duration) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WaitUntil", ctx, id, condition, interval, timeout)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WaitUntil indicates an expected call of WaitUntil.
+func (mr *MockAccountFeatureGateInterfaceMockRecorder) WaitUntil(ctx, id, condition, interval, timeout any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitUntil", reflect.TypeOf((*MockAccountFeatureGateInterface)(nil).WaitUntil), ctx, id, condition, interval, timeout)
+}
+
 // MockClusterInterface is a mock of ClusterInterface interface.
 type MockClusterInterface struct {
 	ctrl     *gomock.Controller
@@ -529,6 +656,133 @@ func (mr *MockOidcConfigInterfaceMockRecorder) WaitUntil(ctx, id, condition, int
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitUntil", reflect.TypeOf((*MockOidcConfigInterface)(nil).WaitUntil), ctx, id, condition, interval, timeout)
 }
 
+// MockOperatorRoleDiscoveryInterface is a mock of OperatorRoleDiscoveryInterface interface.
+type MockOperatorRoleDiscoveryInterface struct {
+	ctrl     *gomock.Controller
+	recorder *MockOperatorRoleDiscoveryInterfaceMockRecorder
+	isgomock struct{}
+}
+
+// MockOperatorRoleDiscoveryInterfaceMockRecorder is the mock recorder for MockOperatorRoleDiscoveryInterface.
+type MockOperatorRoleDiscoveryInterfaceMockRecorder struct {
+	mock *MockOperatorRoleDiscoveryInterface
+}
+
+// NewMockOperatorRoleDiscoveryInterface creates a new mock instance.
+func NewMockOperatorRoleDiscoveryInterface(ctrl *gomock.Controller) *MockOperatorRoleDiscoveryInterface {
+	mock := &MockOperatorRoleDiscoveryInterface{ctrl: ctrl}
+	mock.recorder = &MockOperatorRoleDiscoveryInterfaceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockOperatorRoleDiscoveryInterface) EXPECT() *MockOperatorRoleDiscoveryInterfaceMockRecorder {
+	return m.recorder
+}
+
+// Create mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) Create(ctx context.Context, obj *public.OperatorRoleDiscovery, opts platform.CreateOptions) (*public.OperatorRoleDiscovery, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Create", ctx, obj, opts)
+	ret0, _ := ret[0].(*public.OperatorRoleDiscovery)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Create indicates an expected call of Create.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) Create(ctx, obj, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).Create), ctx, obj, opts)
+}
+
+// Delete mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) Delete(ctx context.Context, name string, opts platform.DeleteOptions) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Delete", ctx, name, opts)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Delete indicates an expected call of Delete.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) Delete(ctx, name, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).Delete), ctx, name, opts)
+}
+
+// Get mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) Get(ctx context.Context, name string, opts platform.GetOptions) (*public.OperatorRoleDiscovery, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", ctx, name, opts)
+	ret0, _ := ret[0].(*public.OperatorRoleDiscovery)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) Get(ctx, name, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).Get), ctx, name, opts)
+}
+
+// List mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) List(ctx context.Context, opts platform.ListOptions) (*public.OperatorRoleDiscoveryList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "List", ctx, opts)
+	ret0, _ := ret[0].(*public.OperatorRoleDiscoveryList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// List indicates an expected call of List.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) List(ctx, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).List), ctx, opts)
+}
+
+// Patch mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts platform.PatchOptions) (*public.OperatorRoleDiscovery, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Patch", ctx, name, pt, data, opts)
+	ret0, _ := ret[0].(*public.OperatorRoleDiscovery)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Patch indicates an expected call of Patch.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) Patch(ctx, name, pt, data, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Patch", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).Patch), ctx, name, pt, data, opts)
+}
+
+// Update mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) Update(ctx context.Context, obj *public.OperatorRoleDiscovery, opts platform.UpdateOptions) (*public.OperatorRoleDiscovery, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Update", ctx, obj, opts)
+	ret0, _ := ret[0].(*public.OperatorRoleDiscovery)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Update indicates an expected call of Update.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) Update(ctx, obj, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).Update), ctx, obj, opts)
+}
+
+// WaitUntil mocks base method.
+func (m *MockOperatorRoleDiscoveryInterface) WaitUntil(ctx context.Context, id string, condition func(*public.OperatorRoleDiscovery) bool, interval, timeout time.Duration) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WaitUntil", ctx, id, condition, interval, timeout)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WaitUntil indicates an expected call of WaitUntil.
+func (mr *MockOperatorRoleDiscoveryInterfaceMockRecorder) WaitUntil(ctx, id, condition, interval, timeout any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitUntil", reflect.TypeOf((*MockOperatorRoleDiscoveryInterface)(nil).WaitUntil), ctx, id, condition, interval, timeout)
+}
+
 // MockV1alpha1PublicInterface is a mock of V1alpha1PublicInterface interface.
 type MockV1alpha1PublicInterface struct {
 	ctrl     *gomock.Controller
@@ -551,6 +805,20 @@ func NewMockV1alpha1PublicInterface(ctrl *gomock.Controller) *MockV1alpha1Public
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockV1alpha1PublicInterface) EXPECT() *MockV1alpha1PublicInterfaceMockRecorder {
 	return m.recorder
+}
+
+// AccountFeatureGates mocks base method.
+func (m *MockV1alpha1PublicInterface) AccountFeatureGates() platform.AccountFeatureGateInterface {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AccountFeatureGates")
+	ret0, _ := ret[0].(platform.AccountFeatureGateInterface)
+	return ret0
+}
+
+// AccountFeatureGates indicates an expected call of AccountFeatureGates.
+func (mr *MockV1alpha1PublicInterfaceMockRecorder) AccountFeatureGates() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccountFeatureGates", reflect.TypeOf((*MockV1alpha1PublicInterface)(nil).AccountFeatureGates))
 }
 
 // Clusters mocks base method.
@@ -607,6 +875,20 @@ func (m *MockV1alpha1PublicInterface) OidcConfigs() platform.OidcConfigInterface
 func (mr *MockV1alpha1PublicInterfaceMockRecorder) OidcConfigs() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OidcConfigs", reflect.TypeOf((*MockV1alpha1PublicInterface)(nil).OidcConfigs))
+}
+
+// OperatorRoleDiscoveries mocks base method.
+func (m *MockV1alpha1PublicInterface) OperatorRoleDiscoveries() platform.OperatorRoleDiscoveryInterface {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OperatorRoleDiscoveries")
+	ret0, _ := ret[0].(platform.OperatorRoleDiscoveryInterface)
+	return ret0
+}
+
+// OperatorRoleDiscoveries indicates an expected call of OperatorRoleDiscoveries.
+func (mr *MockV1alpha1PublicInterfaceMockRecorder) OperatorRoleDiscoveries() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OperatorRoleDiscoveries", reflect.TypeOf((*MockV1alpha1PublicInterface)(nil).OperatorRoleDiscoveries))
 }
 
 // RESTClient mocks base method.

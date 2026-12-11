@@ -34,10 +34,10 @@ require (
 	github.com/openshift-online/ocm-api-model/clientapi v0.0.470
 	github.com/openshift-online/ocm-common v0.0.46
 	github.com/openshift-online/ocm-sdk-go v0.1.517
-	github.com/openshift-online/rosa-seaplane-api/api v0.1.25
-	github.com/openshift-online/rosa-seaplane-api/clientset v0.1.23
-	github.com/openshift/api v0.0.0-20260715165912-72066cc9718b
-	github.com/openshift/hypershift/api v0.0.0-20260803100438-deb947936de7
+	github.com/openshift-online/rosa-seaplane-api/api v0.1.31
+	github.com/openshift-online/rosa-seaplane-api/clientset v0.1.29
+	github.com/openshift/api v0.0.0-20261123012947-9ac77f18ba5d
+	github.com/openshift/hypershift/api v0.0.0-20261114214040-8401e2dc80dc
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
@@ -45,7 +45,7 @@ require (
 	github.com/zgalor/weberr v0.9.0
 	go.uber.org/mock v0.6.0
 	golang.org/x/crypto v0.58.0
-	golang.org/x/net v0.61.0
+	golang.org/x/net v0.62.0
 	golang.org/x/term v0.47.0
 	golang.org/x/text v0.43.0
 	gopkg.in/yaml.v3 v3.0.1

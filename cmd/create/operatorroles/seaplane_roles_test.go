@@ -7,12 +7,15 @@ import (
 	"os"
 	"testing"
 
+	"go.uber.org/mock/gomock"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	public "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
 
 	"github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/rosa"
-	"github.com/openshift/rosa/pkg/seaplane"
+	"github.com/openshift/rosa/pkg/seaplane/mocks"
 )
 
 func TestWorkerTrustPolicyParses(t *testing.T) {
@@ -22,16 +25,38 @@ func TestWorkerTrustPolicyParses(t *testing.T) {
 	}
 }
 
-func TestGetHCPOperatorRolesMatchesSuffixes(t *testing.T) {
-	roles := getHCPOperatorRoles()
-	suffixes := seaplane.OperatorRoleSuffixes()
-	if len(roles) != len(suffixes) {
-		t.Fatalf("expected %d roles, got %d", len(suffixes), len(roles))
+func TestFetchOperatorRolesFromDiscoveryRequiresClient(t *testing.T) {
+	if _, err := fetchOperatorRolesFromDiscovery(rosa.NewRuntime()); err == nil {
+		t.Fatal("expected error when SeaplaneClient is nil")
 	}
-	for i, suffix := range suffixes {
-		if roles[i].Name != suffix {
-			t.Fatalf("role[%d]: expected name %q, got %q", i, suffix, roles[i].Name)
-		}
+}
+
+func TestFetchOperatorRolesFromDiscovery(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockSeaplane := mocks.NewMockInterface(ctrl)
+	mockPlatform := mocks.NewMockV1alpha1PublicInterface(ctrl)
+	mockDiscovery := mocks.NewMockOperatorRoleDiscoveryInterface(ctrl)
+	mockSeaplane.EXPECT().SeaplaneV1alpha1().Return(mockPlatform).AnyTimes()
+	mockPlatform.EXPECT().OperatorRoleDiscoveries().Return(mockDiscovery).AnyTimes()
+	discovery := &public.OperatorRoleDiscovery{
+		Spec: public.OperatorRoleDiscoverySpec{
+			Version: "0.1.0",
+			Roles: []public.OperatorRoleSpec{
+				{Name: "ingress", ServiceAccounts: []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"}, ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"}},
+				{Name: "ROSA-Worker-Role", ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAWorkerInstancePolicy"}, Kind: public.OperatorRoleKindWorker},
+			},
+		},
+	}
+	mockDiscovery.EXPECT().Get(gomock.Any(), "operator-roles", gomock.Any()).Return(discovery, nil)
+	r := rosa.NewRuntime()
+	r.SeaplaneClient = mockSeaplane
+	roles, err := fetchOperatorRolesFromDiscovery(r)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(roles) != 2 || roles[0].Name != "ingress" || !roles[1].IsWorkerRole {
+		t.Fatalf("unexpected roles: %#v", roles)
 	}
 }
 
