@@ -148,6 +148,15 @@ func (ch *clusterHandler) buildSeaplaneCreateFlags() ([]string, error) {
 	}
 
 	pc := ch.profile.ClusterConfig
+	if pc.ZeroEgress {
+		if err := ch.resourcesHandler.PrepareZeroEgressResources(); err != nil {
+			return flags, err
+		}
+		flags = append(flags, "--properties", fmt.Sprintf("zero_egress:%v", pc.ZeroEgress))
+		ch.clusterConfig.Properties = &ClusterConfigure.Properties{
+			ZeroEgress: pc.ZeroEgress,
+		}
+	}
 	if pc.HCP {
 		flags = append(flags, "--hosted-cp")
 	}
