@@ -43,8 +43,8 @@ func failedLine(subnetID string, endpoints ...string) string {
 	for _, endpoint := range endpoints {
 		rendered = append(rendered, fmt.Sprintf("https://%s (Connection timed out)", endpoint))
 	}
-	return fmt.Sprintf("INFO: %s: %s [%s]", subnetID, egressFailureMarker,
-		strings.Join(rendered, " "))
+	return fmt.Sprintf("INFO: %s: failed Unable to verify egress to: [%s]",
+		subnetID, strings.Join(rendered, " "))
 }
 
 func errorLine(subnetID string, message string) string {
@@ -55,20 +55,20 @@ func errorLine(subnetID string, message string) string {
 // `rosa describe cluster` does, at the requested indentation.
 func inflightBlock(indent string, id string, lastRun string, subnets ...string) string {
 	lines := []string{
-		indent + inflightIDPrefix + "                 " + id,
-		indent + inflightLastRunPrefix + "           " + lastRun,
+		indent + "ID:                 " + id,
+		indent + "Last run:           " + lastRun,
 	}
 	for _, subnet := range subnets {
 		lines = append(lines,
 			indent+"Invalid configurations on subnet '"+subnet+"' have been identified: ",
 			indent+indent+"Details for 'Egress URL access issues':",
-			indent+indent+indent+inflightDetailBullet+"https://quay.io:443 (Connection timed out)")
+			indent+indent+indent+"- https://quay.io:443 (Connection timed out)")
 	}
 	return strings.Join(lines, "\n")
 }
 
 func inflightFooter() string {
-	return "\t" + inflightFooterPrefix + " `rosa verify network -c example` after adjusting " +
+	return "\tPlease run `rosa verify network -c example` after adjusting " +
 		"the cluster's network configuration to remove the warning"
 }
 
@@ -118,7 +118,8 @@ var _ = Describe("Network verifier status parsing", func() {
 
 	It("records a failed subnet whose detail carries no parsable endpoint", func() {
 		parsed := ParseVerifierStatusOutput(
-			errorLine(subnetAlpha, egressFailureMarker+" [name resolution timed out]"))
+			errorLine(subnetAlpha,
+				"failed Unable to verify egress to: [name resolution timed out]"))
 
 		Expect(parsed[subnetAlpha].State).To(Equal(VerifierStateFailed))
 		Expect(parsed[subnetAlpha].HasDetail).To(BeTrue())
@@ -440,9 +441,9 @@ var _ = Describe("Failed inflight check parsing", func() {
 
 	It("recognizes a check that names no subnet as footer only", func() {
 		block := strings.Join([]string{
-			"\t" + inflightIDPrefix + "                 " + checkFirst,
-			"\t" + inflightLastRunPrefix + "           Dec 11 2026 12:49:44 UTC",
-			"\t" + inflightOpaqueErrorPrefix + " 'error' has occurred: something went wrong",
+			"\tID:                 " + checkFirst,
+			"\tLast run:           Dec 11 2026 12:49:44 UTC",
+			"\tAn inflight error 'error' has occurred: something went wrong",
 			"",
 			inflightFooter(),
 		}, "\n")
@@ -460,12 +461,12 @@ var _ = Describe("Failed inflight check parsing", func() {
 		// newline and iterates the details in map order, so a subnet section
 		// can be concatenated onto it.
 		block := strings.Join([]string{
-			"\t" + inflightIDPrefix + "                 " + checkFirst,
-			"\t" + inflightLastRunPrefix + "           Dec 11 2026 12:49:44 UTC",
-			"\t" + inflightOpaqueErrorPrefix + " 'error' has occurred: boom" +
+			"\tID:                 " + checkFirst,
+			"\tLast run:           Dec 11 2026 12:49:44 UTC",
+			"\tAn inflight error 'error' has occurred: boom" +
 				"Invalid configurations on subnet '" + subnetAlpha + "' have been identified: ",
 			"\t\tDetails for 'Egress URL access issues':",
-			"\t\t\t" + inflightDetailBullet + "https://quay.io:443 (Connection timed out)",
+			"\t\t\t- https://quay.io:443 (Connection timed out)",
 		}, "\n")
 
 		summaries, err := ParseFailedInflightChecks(block)
@@ -668,6 +669,46 @@ var _ = Describe("Diagnostic sanitization", func() {
 			To(Equal(ErrorClassNotFound))
 		Expect(ClassifyStatusReadError(fmt.Errorf("boom"))).To(Equal(ErrorClassLookupFailed))
 	})
+
+	DescribeTable("recognizes an authorization failure only where a status says so",
+		func(message string, expected string) {
+			Expect(ClassifyStatusReadError(fmt.Errorf("%s", message))).To(Equal(expected))
+		},
+		// The forms ocm-sdk-go and the CLI actually produce. errors.Error
+		// renders a service error as "status is <code>".
+		Entry("sdk service error, forbidden",
+			"status is 403, identifier is '81', code is 'CLUSTERS-MGMT-403'",
+			ErrorClassNotAuthorized),
+		Entry("sdk service error, unauthorized", "status is 401", ErrorClassNotAuthorized),
+		Entry("transport status code", "unexpected status code 403", ErrorClassNotAuthorized),
+		Entry("http status phrase", "HTTP 401 while reading the subnet", ErrorClassNotAuthorized),
+		Entry("status line", "403 Forbidden", ErrorClassNotAuthorized),
+		Entry("reason word only", "the request was Unauthorized", ErrorClassNotAuthorized),
+		// The shape the runner actually hands to ClassifyStatusReadError: the
+		// exec error prefixed to the command's combined output.
+		Entry("runner-wrapped service error",
+			"exit status 1: ERR: Failed to get network verification: status is 403",
+			ErrorClassNotAuthorized),
+
+		// Messages that merely contain the digits must stay generic, or the
+		// diagnostics would blame authorization for an unrelated failure.
+		Entry("identifier embedding 401",
+			"subnet-04010000000000000: connection reset by peer", ErrorClassLookupFailed),
+		Entry("identifier embedding 403",
+			"failed to read subnet-0403abcdef0123456: i/o timeout", ErrorClassLookupFailed),
+		Entry("service error code embedding 401 without that status",
+			"status is 500, code is 'CLUSTERS-MGMT-401'", ErrorClassLookupFailed),
+		Entry("digits inside a longer number", "retried 4031 times", ErrorClassLookupFailed),
+		Entry("digits with no status context", "operation identifier is '403'",
+			ErrorClassLookupFailed),
+		Entry("runner-wrapped failure whose only digits are in an identifier",
+			"exit status 1: ERR: subnet-04010000000000000: connection reset by peer",
+			ErrorClassLookupFailed),
+		Entry("the runner's own exit status is not an HTTP status",
+			"exit status 1: ERR: i/o timeout", ErrorClassLookupFailed),
+		Entry("a status that is neither 401 nor 403", "status is 404 but the body was empty",
+			ErrorClassLookupFailed),
+	)
 
 	It("gives every classification its own explanation", func() {
 		seen := map[string]bool{}

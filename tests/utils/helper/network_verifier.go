@@ -123,6 +123,19 @@ var (
 	reporterPrefixPattern  = regexp.MustCompile(`^(INFO|WARN|ERR|DEBUG): `)
 	endpointPattern        = regexp.MustCompile(`https?://([^\s/)\]",]+)`)
 	accountDigitsPattern   = regexp.MustCompile(`\d{12}`)
+	// authStatusPattern recognizes an HTTP 401 or 403 only where the message
+	// reports it as a status. ocm-sdk-go renders a service error as
+	// "status is 403" (errors.Error.Error), and a transport or client error
+	// reports "403 Forbidden" or "status code 401". A bare 401 or 403 anywhere
+	// in the text is not enough: a resource identifier such as
+	// subnet-04010000000000000, or a service error code such as
+	// CLUSTERS-MGMT-401, contains those digits without the message being an
+	// authorization failure. No structured status is available to read
+	// instead: the suite shells out to the CLI, so what reaches this function
+	// is either a printed status line or the runner's "exit status N: <the
+	// command's combined output>" (tests/utils/exec/rosacli/cmd_runner.go).
+	authStatusPattern = regexp.MustCompile(
+		`\b(?:status(?: code)?(?: is)?|http)[ :=]+(?:401|403)\b|\b(?:401|403) (?:unauthorized|forbidden)\b`)
 	// The subnet header is matched unanchored: cmd/describe/cluster writes the
 	// opaque error line without a trailing newline, so a subnet section can be
 	// concatenated onto it.
@@ -254,8 +267,7 @@ func classifyStatusError(message string) string {
 		return ErrorClassNotFound
 	case strings.Contains(lowered, "forbidden"),
 		strings.Contains(lowered, "unauthorized"),
-		strings.Contains(lowered, "403"),
-		strings.Contains(lowered, "401"):
+		authStatusPattern.MatchString(lowered):
 		return ErrorClassNotAuthorized
 	default:
 		return ErrorClassLookupFailed
