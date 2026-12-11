@@ -46,6 +46,10 @@ type ClusterService interface {
 	IsLimitedSupport(clusterID string) (bool, error)
 	DetectProxy(clusterDescription *ClusterDescription) (string, string, string)
 	GetJSONClusterDescription(clusterID string) (*jsonData, error)
+	// GetAdvertisedUpgradeTargets returns the cluster's current version and the
+	// upgrade targets advertised for it, read from the cluster description so
+	// that upgrade expectations do not come from the upgrade commands themselves.
+	GetAdvertisedUpgradeTargets(clusterID string) (clusterVersion string, targets []string, err error)
 	HibernateCluster(clusterID string, flags ...string) (bytes.Buffer, error)
 	ResumeCluster(clusterID string, flags ...string) (bytes.Buffer, error)
 	ReflectClusterList(result bytes.Buffer) (clusterList ClusterList, err error)
@@ -491,6 +495,62 @@ func (c *clusterService) GetJSONClusterDescription(clusterID string) (*jsonData,
 		return nil, err
 	}
 	return c.client.Parser.JsonData.Input(output).Parse(), nil
+}
+
+// GetAdvertisedUpgradeTargets returns the cluster's current raw version and the
+// upgrade targets advertised for it, both read from the cluster description.
+// This is the source upgrade expectations are built from: it is the same data
+// the upgrade commands render, but it is read through a different command, so
+// asserting one against the other stays meaningful. An empty target list means
+// the cluster is currently offered no upgrade, which callers assert on rather
+// than skip.
+func (c *clusterService) GetAdvertisedUpgradeTargets(clusterID string) (string, []string, error) {
+	jsonData, err := c.GetJSONClusterDescription(clusterID)
+	if err != nil {
+		return "", nil, err
+	}
+	return advertisedUpgradeTargets(jsonData, clusterID)
+}
+
+// advertisedUpgradeTargets reads the current version and the advertised upgrade
+// targets out of a parsed cluster description. The version comes from the live
+// description rather than from the profile the cluster was created with, and the
+// target list is always non-nil so that "no upgrade is advertised" is a value
+// callers assert on.
+func advertisedUpgradeTargets(clusterDescription *jsonData, clusterID string) (string, []string, error) {
+	clusterVersion := strings.TrimSpace(clusterDescription.DigString("version", "raw_id"))
+	if clusterVersion == "" {
+		return "", nil, fmt.Errorf("cluster %s returned an empty raw version", clusterID)
+	}
+
+	targets := []string{}
+	advertised := clusterDescription.DigObject("version", "available_upgrades")
+	if advertised == nil {
+		return clusterVersion, targets, nil
+	}
+
+	values, ok := advertised.([]interface{})
+	if !ok {
+		return "", nil, fmt.Errorf(
+			"cluster %s returned available_upgrades of unexpected type %T",
+			clusterID,
+			advertised,
+		)
+	}
+
+	for _, value := range values {
+		target, ok := value.(string)
+		if !ok {
+			return "", nil, fmt.Errorf(
+				"cluster %s advertised the upgrade target %v of unexpected type %T",
+				clusterID,
+				value,
+				value,
+			)
+		}
+		targets = append(targets, strings.TrimSpace(target))
+	}
+	return clusterVersion, targets, nil
 }
 
 // Check if the cluster is byo vpc cluster

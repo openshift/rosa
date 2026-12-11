@@ -7,12 +7,15 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"k8s.io/apimachinery/pkg/util/wait"
+
+	"github.com/Masterminds/semver"
 
 	"github.com/openshift/rosa/tests/utils/helper"
 	"github.com/openshift/rosa/tests/utils/log"
@@ -110,7 +113,7 @@ func (u UpgradeVersionList) FindNextMinorUpgrade(clusterVersion string) (string,
 			continue
 		}
 
-		if strings.Contains(strings.ToLower(upgradeVersion.Notes), "recommended") {
+		if u.IsRecommended(version) {
 			return version, nil
 		}
 		if fallback == "" {
@@ -119,6 +122,137 @@ func (u UpgradeVersionList) FindNextMinorUpgrade(clusterVersion string) (string,
 	}
 
 	return fallback, nil
+}
+
+// Versions returns the versions listed by 'rosa list upgrades', in the order the
+// command printed them. Rows the table parser produced for a blank line inside
+// the table are dropped.
+func (u UpgradeVersionList) Versions() []string {
+	versions := []string{}
+	for _, upgradeVersion := range u.UpgradeVersions {
+		version := strings.TrimSpace(upgradeVersion.Version)
+		if version == "" {
+			continue
+		}
+		versions = append(versions, version)
+	}
+	return versions
+}
+
+// IsRecommended reports whether `version` is listed by 'rosa list upgrades' with
+// notes marking it as recommended. The notes can carry scheduling information
+// alongside the marker, as in "recommended - scheduled for ...", so the marker is
+// matched as a substring the way FindNextMinorUpgrade matches it.
+func (u UpgradeVersionList) IsRecommended(version string) bool {
+	wanted := strings.TrimSpace(version)
+	for _, upgradeVersion := range u.UpgradeVersions {
+		if strings.TrimSpace(upgradeVersion.Version) != wanted {
+			continue
+		}
+		if strings.Contains(strings.ToLower(upgradeVersion.Notes), "recommended") {
+			return true
+		}
+	}
+	return false
+}
+
+// RecommendedVersions returns the versions 'rosa list upgrades' marked as
+// recommended, in the order the command printed them.
+func (u UpgradeVersionList) RecommendedVersions() []string {
+	recommendedVersions := []string{}
+	for _, version := range u.Versions() {
+		if u.IsRecommended(version) {
+			recommendedVersions = append(recommendedVersions, version)
+		}
+	}
+	return recommendedVersions
+}
+
+// ExpectedRecommendedUpgrades describes which of the targets advertised for a
+// cluster running `clusterVersion` may carry the recommended marker in
+// 'rosa list upgrades' output. Both results are derived from the targets OCM
+// advertises for the cluster, so the expectation never depends on the profile
+// the cluster was created from.
+//
+// `requiredRecommended` is the newest advertised target. The command sorts the
+// advertised targets in descending order and always marks the first row, so that
+// target carries the marker whenever any target is advertised.
+// `allowedRecommended` additionally holds the newest advertised target inside the
+// cluster's current minor, which the command may mark as well; it is the complete
+// set of versions allowed to carry the marker, and it starts with
+// `requiredRecommended`.
+//
+// The in-minor target is allowed rather than required on purpose: the command
+// derives it by reading patch levels with strconv.Atoi, so it does not mark a
+// pre-release target such as a candidate or nightly build, and demanding the
+// marker there would fail the caller on correct command behavior. Candidates
+// older than the cluster are excluded for the same reason, because the command
+// starts that search from the cluster's own patch level.
+//
+// Ordering here uses semver while the command sorts with hashicorp/go-version;
+// the two agree on the version strings OCM advertises. An empty advertised list
+// yields an empty result rather than an error, so callers can assert the
+// no-upgrades case separately, while a version that is not valid semver is
+// reported as an error instead of being skipped.
+func ExpectedRecommendedUpgrades(clusterVersion string, availableUpgrades []string) (
+	requiredRecommended string, allowedRecommended []string, err error) {
+	clusterVersion = strings.TrimSpace(clusterVersion)
+	clusterSemVer, err := semver.NewVersion(clusterVersion)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to parse cluster version %q: %w", clusterVersion, err)
+	}
+
+	var highestInMinor string
+	var highestSemVer, highestInMinorSemVer *semver.Version
+	for _, availableUpgrade := range availableUpgrades {
+		upgrade := strings.TrimSpace(availableUpgrade)
+		if upgrade == "" {
+			continue
+		}
+
+		upgradeSemVer, parseErr := semver.NewVersion(upgrade)
+		if parseErr != nil {
+			return "", nil, fmt.Errorf("failed to parse upgrade version %q: %w", upgrade, parseErr)
+		}
+
+		if highestSemVer == nil || upgradeSemVer.GreaterThan(highestSemVer) {
+			requiredRecommended, highestSemVer = upgrade, upgradeSemVer
+		}
+
+		if !upgradeSemVer.GreaterThan(clusterSemVer) ||
+			upgradeSemVer.Major() != clusterSemVer.Major() ||
+			upgradeSemVer.Minor() != clusterSemVer.Minor() {
+			continue
+		}
+		if highestInMinorSemVer == nil || upgradeSemVer.GreaterThan(highestInMinorSemVer) {
+			highestInMinor, highestInMinorSemVer = upgrade, upgradeSemVer
+		}
+	}
+
+	allowedRecommended = []string{}
+	if requiredRecommended != "" {
+		allowedRecommended = append(allowedRecommended, requiredRecommended)
+	}
+	if highestInMinor != "" && highestInMinor != requiredRecommended {
+		allowedRecommended = append(allowedRecommended, highestInMinor)
+	}
+	return requiredRecommended, allowedRecommended, nil
+}
+
+// describedUpgradeVersion matches the version line of an upgrade block printed by
+// 'rosa describe upgrade', which prints one block per upgrade policy.
+var describedUpgradeVersion = regexp.MustCompile(`(?m)^Version:\s+(\S+)\s*$`)
+
+// DescribedUpgradeVersions returns the versions reported by 'rosa describe upgrade'
+// output. The command prints one block per upgrade policy and omits the version of
+// a policy that has none yet, so the result holds one entry per versioned policy
+// and is empty when nothing versioned is scheduled.
+func DescribedUpgradeVersions(describeOutput string) []string {
+	versions := []string{}
+	for _, match := range describedUpgradeVersion.FindAllStringSubmatch(describeOutput, -1) {
+		versions = append(versions, match[1])
+	}
+	return versions
 }
 
 func (u *upgradeService) ListUpgrades(flags ...string) (bytes.Buffer, error) {
