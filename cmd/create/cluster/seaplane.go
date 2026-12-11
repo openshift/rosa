@@ -235,6 +235,24 @@ func (h *seaplaneClusterCreate) PreRequest(
 		}
 	}
 
+	// --properties is OCM-registered (hidden) as a string slice, so registerIfNew skips the
+	// Platform API flag and input.Properties stays empty. Bridge args.properties into
+	// spec.properties, mirroring v1's key[:value] syntax (bare keys default to "true").
+	// This carries well-known keys such as zero_egress to the Platform API.
+	if input.Properties == "" && len(args.properties) > 0 {
+		props, err := parseSeaplaneClusterProperties(args.properties)
+		if err != nil {
+			return err
+		}
+		if len(props) > 0 {
+			encoded, err := json.Marshal(props)
+			if err != nil {
+				return fmt.Errorf("failed to encode --properties: %w", err)
+			}
+			input.Properties = string(encoded)
+		}
+	}
+
 	// Derive VPC ID and availability zone from the subnet.
 	subnetOut, err := h.describeSubnets(ctx, r.AWSConfig, input.SubnetID)
 	if err != nil {
@@ -412,6 +430,36 @@ func (h *seaplaneClusterCreate) PostExpand(
 func (h *seaplaneClusterCreate) PostResponse(_ context.Context, r *rosa.Runtime, cluster *v1alpha1.Cluster) error {
 	r.Reporter.Infof("Cluster %q created with ID %q", cluster.Name, string(cluster.UID))
 	return nil
+}
+
+// parseSeaplaneClusterProperties converts the existing ROSA --properties syntax
+// into the map the Platform API expects on spec.properties. Entries use
+// key[:value] syntax; a bare key defaults to "true" (v1 parity). Spaces around
+// the key and value are ignored so values like "zero_egress: true" still map to
+// the well-known key.
+func parseSeaplaneClusterProperties(input []string) (map[string]string, error) {
+	if len(input) == 0 {
+		return nil, nil
+	}
+	props := make(map[string]string, len(input))
+	for _, entry := range input {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			return nil, fmt.Errorf("invalid property %q: empty entry", entry)
+		}
+		key, value, found := strings.Cut(entry, ":")
+		key = strings.TrimSpace(key)
+		if !found {
+			value = "true"
+		} else {
+			value = strings.TrimSpace(value)
+		}
+		if key == "" {
+			return nil, fmt.Errorf("invalid property %q: key is empty", entry)
+		}
+		props[key] = value
+	}
+	return props, nil
 }
 
 // parseSeaplaneClusterTags converts the existing ROSA --tags syntax into the

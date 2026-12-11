@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	rosaaws "github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/ocm"
 	"github.com/openshift/rosa/pkg/output"
+	"github.com/openshift/rosa/pkg/properties"
 	"github.com/openshift/rosa/pkg/rosa"
 	"github.com/openshift/rosa/pkg/seaplane"
 )
@@ -474,6 +476,7 @@ func seaplaneClusterToString(
 			s += fmt.Sprintf("EC2 Metadata Http Tokens:   %s\n", tokens)
 		}
 	}
+	s += fmt.Sprintf("Zero Egress:                %s\n", seaplaneZeroEgressStatus(c.Spec.Properties))
 	if aws != nil && len(aws.AdditionalAllowedPrincipals) > 0 {
 		s += fmt.Sprintf("Additional Principals:      %s\n",
 			strings.Join(aws.AdditionalAllowedPrincipals, ","))
@@ -627,6 +630,20 @@ func seaplaneAPIListening(aws *v1alpha1.AWSPlatformSpec) string {
 
 func seaplaneDeleteProtectionEnabled(c *v1alpha1.Cluster) bool {
 	return c.Spec.DeleteProtection != nil && *c.Spec.DeleteProtection
+}
+
+// seaplaneZeroEgressStatus reports the zero-egress state of a cluster, matching
+// the v1 describe output. An absent or unparsable property reads as disabled,
+// mirroring the Platform API's semantics for zero_egress.
+func seaplaneZeroEgressStatus(props map[string]string) string {
+	raw, present := props[properties.ZeroEgress]
+	if !present {
+		return DisabledOutput
+	}
+	if parsed, err := strconv.ParseBool(strings.TrimSpace(raw)); err == nil && parsed {
+		return EnabledOutput
+	}
+	return DisabledOutput
 }
 
 func seaplaneChannelGroup(c *v1alpha1.Cluster) string {
