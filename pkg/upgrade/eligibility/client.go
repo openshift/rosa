@@ -26,6 +26,7 @@ type OCMClient interface {
 	GetLimitedSupportReasons(clusterID string) ([]*cmv1.LimitedSupportReason, error)
 	GetScheduledUpgrade(clusterID string) (*cmv1.UpgradePolicy, *cmv1.UpgradePolicyState, error)
 	GetUpgradePolicies(clusterID string) ([]*cmv1.UpgradePolicy, error)
+	GetControlPlaneUpgradePolicies(clusterID string) ([]*cmv1.ControlPlaneUpgradePolicy, error)
 	ListAllOcpGates(version string) ([]*cmv1.VersionGate, error)
 	ListGateAgreements(clusterID string) ([]*cmv1.VersionGateAgreement, error)
 	IsVersionCloseToEolWithTopology(daysAway int, version, channelGroup string, isHCP bool) error
@@ -52,6 +53,12 @@ func (a *ocmClientAdapter) GetScheduledUpgrade(
 
 func (a *ocmClientAdapter) GetUpgradePolicies(clusterID string) ([]*cmv1.UpgradePolicy, error) {
 	return a.client.GetUpgradePolicies(clusterID)
+}
+
+func (a *ocmClientAdapter) GetControlPlaneUpgradePolicies(
+	clusterID string,
+) ([]*cmv1.ControlPlaneUpgradePolicy, error) {
+	return a.client.GetControlPlaneUpgradePolicies(clusterID)
 }
 
 func (a *ocmClientAdapter) ListAllOcpGates(version string) ([]*cmv1.VersionGate, error) {

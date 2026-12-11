@@ -267,8 +267,9 @@ func checkActiveUpgradesClassic(result *Result, ocmClient OCMClient, cluster *cm
 }
 
 // checkActiveUpgradesHypershift checks for active upgrade policies on an HCP cluster.
+// HCP clusters use the control plane upgrade policies endpoint, not the classic upgrade policies endpoint.
 func checkActiveUpgradesHypershift(result *Result, ocmClient OCMClient, cluster *cmv1.Cluster) error {
-	policies, err := ocmClient.GetUpgradePolicies(cluster.ID())
+	policies, err := ocmClient.GetControlPlaneUpgradePolicies(cluster.ID())
 	if err != nil {
 		return fmt.Errorf("failed to check active upgrade policies: %w", err)
 	}

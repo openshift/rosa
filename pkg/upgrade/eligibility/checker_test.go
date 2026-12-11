@@ -31,6 +31,7 @@ type mockOCMClient struct {
 	scheduledPolicy       *cmv1.UpgradePolicy
 	scheduledState        *cmv1.UpgradePolicyState
 	upgradePolicies       []*cmv1.UpgradePolicy
+	cpUpgradePolicies     []*cmv1.ControlPlaneUpgradePolicy
 	gates                 []*cmv1.VersionGate
 	gateAgreements        []*cmv1.VersionGateAgreement
 	err                   error
@@ -47,6 +48,10 @@ func (m *mockOCMClient) GetScheduledUpgrade(string) (*cmv1.UpgradePolicy, *cmv1.
 
 func (m *mockOCMClient) GetUpgradePolicies(string) ([]*cmv1.UpgradePolicy, error) {
 	return m.upgradePolicies, m.err
+}
+
+func (m *mockOCMClient) GetControlPlaneUpgradePolicies(string) ([]*cmv1.ControlPlaneUpgradePolicy, error) {
+	return m.cpUpgradePolicies, m.err
 }
 
 func (m *mockOCMClient) ListAllOcpGates(string) ([]*cmv1.VersionGate, error) {
