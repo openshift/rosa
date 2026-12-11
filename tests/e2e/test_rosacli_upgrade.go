@@ -6,6 +6,7 @@ package e2e
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -52,6 +53,31 @@ func prepareYStreamUpgradeVersion(
 		yStreamUpgradeWaitTimeout,
 	)
 	return upgradingVersion, err
+}
+
+// upgradeTargetsDiagnostic renders the cluster state an upgrade assertion is based
+// on, so a failure reports the version the cluster runs, the targets advertised for
+// it, what was expected and what the command actually printed, instead of only the
+// substring that did not match. It returns the function Gomega calls on failure, so
+// the message is built only when it is needed and command output containing a
+// percent sign is never read as a format string.
+func upgradeTargetsDiagnostic(
+	clusterID string,
+	clusterVersion string,
+	advertisedTargets []string,
+	expectation string,
+	commandOutput string,
+) func() string {
+	return func() string {
+		return fmt.Sprintf(
+			"cluster %s runs %s with advertised upgrade targets %v, expected %s, actual command output:\n%s",
+			clusterID,
+			clusterVersion,
+			advertisedTargets,
+			expectation,
+			commandOutput,
+		)
+	}
 }
 
 // upgradeScheduleAt returns the UTC date and time that are offset from now, formatted for
@@ -728,14 +754,6 @@ var _ = Describe("Describe/List rosa upgrade",
 				Expect(output.String()).To(ContainSubstring("--machinepool"))
 				Expect(output.String()).To(ContainSubstring("-y, --yes"))
 
-				if clusterConfig.Version.VersionRequirement == "latest" {
-					By("Check list upgrade for the cluster with latest version")
-					output, err = upgradeService.ListUpgrades("-c", clusterID)
-					Expect(err).To(BeNil())
-					Expect(output.String()).To(ContainSubstring("There are no available upgrades for cluster "+
-						"'%s'", clusterID))
-				}
-
 				if clusterConfig.Version.VersionRequirement == constants.YStreamPreviousVersion {
 					By("Prepare cluster for y-stream upgrade target discovery")
 					upgradingVersion, err := prepareYStreamUpgradeVersion(
@@ -795,6 +813,96 @@ var _ = Describe("Describe/List rosa upgrade",
 					Expect(UD.ClusterID).To(Equal(clusterID))
 					Expect(UD.NextRun).To(Equal(fmt.Sprintf("%s %s UTC", scheduledDate, scheduledTime)))
 					Expect(UD.UpgradeState).To(Equal("scheduled"))
+
+					return
+				}
+
+				// Outside the y-1 lanes the spec schedules nothing, so what
+				// 'rosa list/describe upgrade' must report follows from the targets
+				// advertised for the cluster. The profile version requirement does
+				// not: a cluster created from the newest version is still offered a
+				// newer patch once one is published in its channel.
+				By("Get the upgrade targets advertised for the cluster")
+				clusterVersion, advertisedTargets, err := clusterService.GetAdvertisedUpgradeTargets(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				log.Logger.Infof("Cluster %s runs %s and is advertised the upgrade targets %v",
+					clusterID, clusterVersion, advertisedTargets)
+
+				if len(advertisedTargets) == 0 {
+					By("Check list upgrade reports no available upgrades")
+					output, err = upgradeService.ListUpgrades("-c", clusterID)
+					Expect(err).To(BeNil())
+					Expect(output.String()).To(
+						ContainSubstring("There are no available upgrades for cluster '%s'", clusterID),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							"the no-available-upgrades message", output.String()))
+					Expect(output.String()).ToNot(
+						MatchRegexp(`(?m)^\s*\d+\.\d+\.\d+`),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							"no upgrade version to be listed", output.String()))
+					Expect(strings.ToLower(output.String())).ToNot(
+						ContainSubstring("recommended"),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							"no upgrade to be recommended", output.String()))
+				} else {
+					By("Check list upgrade reports exactly the advertised upgrade targets")
+					output, err = upgradeService.ListUpgrades("-c", clusterID)
+					Expect(err).To(BeNil())
+					var upgradeVersionList rosacli.UpgradeVersionList
+					upgradeVersionList, err = upgradeService.ReflectUpgradeVersionList(output)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(upgradeVersionList.Versions()).To(
+						ConsistOf(advertisedTargets),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							"the listed versions to be the advertised targets", output.String()))
+
+					By("Check list upgrade recommends the newest advertised target")
+					var requiredRecommended string
+					var allowedRecommended []string
+					requiredRecommended, allowedRecommended, err = rosacli.ExpectedRecommendedUpgrades(
+						clusterVersion,
+						advertisedTargets,
+					)
+					Expect(err).ToNot(HaveOccurred())
+					// Asserting both directions: the newest advertised target has to
+					// carry the marker, and nothing the command is not allowed to
+					// recommend may carry it.
+					Expect(upgradeVersionList.RecommendedVersions()).To(
+						ContainElement(requiredRecommended),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							fmt.Sprintf("version %s to be recommended", requiredRecommended), output.String()))
+					Expect(upgradeVersionList.RecommendedVersions()).To(
+						HaveEach(BeElementOf(allowedRecommended)),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							fmt.Sprintf("only the versions %v to be recommended", allowedRecommended), output.String()))
+				}
+
+				By("Check describe upgrade against the advertised upgrade targets")
+				output, err = upgradeService.DescribeUpgrade(clusterID)
+				Expect(err).To(BeNil(),
+					upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+						"describe upgrade to succeed", output.String()))
+				// The hosted and classic commands word the empty result differently.
+				noScheduledUpgrade := regexp.MustCompile(
+					fmt.Sprintf(`No scheduled upgrades for cluster (id )?'%s'`, regexp.QuoteMeta(clusterID)))
+				if !noScheduledUpgrade.MatchString(output.String()) {
+					// This spec schedules nothing, but it shares its cluster with the
+					// rest of the day2 suite, so a policy another spec left behind can
+					// be reported here. Such a policy still has to belong to this
+					// cluster and name a version the cluster is either offered or
+					// already running.
+					Expect(output.String()).To(
+						ContainSubstring(clusterID),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							"the described upgrades to belong to the cluster", output.String()))
+					reachableVersions := append([]string{clusterVersion}, advertisedTargets...)
+					for _, describedVersion := range rosacli.DescribedUpgradeVersions(output.String()) {
+						Expect(reachableVersions).To(
+							ContainElement(describedVersion),
+							upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+								fmt.Sprintf("the described upgrade version %s to be advertised or current",
+									describedVersion), output.String()))
+					}
 				}
 			})
 
