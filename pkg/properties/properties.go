@@ -31,4 +31,8 @@ const UseLocalCredentials = "use_local_credentials"
 
 const ProvisionShardId = "provision_shard_id"
 
+// ZeroEgress marks a cluster as running in a zero-egress VPC. The Platform API
+// treats it as create-only and immutable after creation.
+const ZeroEgress = "zero_egress"
+
 const KeyringEnvKey = "OCM_KEYRING"

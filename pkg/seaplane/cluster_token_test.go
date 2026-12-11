@@ -13,14 +13,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	clientcmdlatest "k8s.io/client-go/tools/clientcmd/api/latest"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	seaplaneclientset "github.com/openshift-online/rosa-seaplane-api/clientset"
 	hfrest "github.com/openshift-online/rosa-seaplane-api/clientset/rest"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
-	clientcmdlatest "k8s.io/client-go/tools/clientcmd/api/latest"
 )
 
 var _ = Describe("Hosted-cluster token", func() {
