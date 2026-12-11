@@ -388,6 +388,17 @@ var _ = Describe("Advertised upgrade target expectations", func() {
 			Expect(allowedRecommended).To(Equal([]string{"4.19.14"}))
 		})
 
+		It("allows the newest stable target of the current minor, not a newer pre-release", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.19.14", "4.19.15-rc.1", "4.20.3"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.20.3"))
+			Expect(allowedRecommended).To(Equal([]string{"4.20.3", "4.19.14"}))
+		})
+
 		It("ignores blank entries and surrounding spaces", func() {
 			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
 				" 5.0.3 ",

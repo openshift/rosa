@@ -824,14 +824,15 @@ var _ = Describe("Describe/List rosa upgrade",
 				// newer patch once one is published in its channel.
 				By("Get the upgrade targets advertised for the cluster")
 				clusterVersion, advertisedTargets, err := clusterService.GetAdvertisedUpgradeTargets(clusterID)
-				Expect(err).ToNot(HaveOccurred())
+				Expect(err).ToNot(HaveOccurred(),
+					"failed to read the upgrade targets advertised for cluster %s", clusterID)
 				log.Logger.Infof("Cluster %s runs %s and is advertised the upgrade targets %v",
 					clusterID, clusterVersion, advertisedTargets)
 
 				if len(advertisedTargets) == 0 {
 					By("Check list upgrade reports no available upgrades")
 					output, err = upgradeService.ListUpgrades("-c", clusterID)
-					Expect(err).To(BeNil())
+					Expect(err).To(BeNil(), "'rosa list upgrade' failed for cluster %s", clusterID)
 					Expect(output.String()).To(
 						ContainSubstring("There are no available upgrades for cluster '%s'", clusterID),
 						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
@@ -847,10 +848,12 @@ var _ = Describe("Describe/List rosa upgrade",
 				} else {
 					By("Check list upgrade reports exactly the advertised upgrade targets")
 					output, err = upgradeService.ListUpgrades("-c", clusterID)
-					Expect(err).To(BeNil())
+					Expect(err).To(BeNil(), "'rosa list upgrade' failed for cluster %s", clusterID)
 					var upgradeVersionList rosacli.UpgradeVersionList
 					upgradeVersionList, err = upgradeService.ReflectUpgradeVersionList(output)
-					Expect(err).ToNot(HaveOccurred())
+					Expect(err).ToNot(HaveOccurred(),
+						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
+							"the listed upgrades to be parsable", output.String()))
 					Expect(upgradeVersionList.Versions()).To(
 						ConsistOf(advertisedTargets),
 						upgradeTargetsDiagnostic(clusterID, clusterVersion, advertisedTargets,
@@ -863,7 +866,9 @@ var _ = Describe("Describe/List rosa upgrade",
 						clusterVersion,
 						advertisedTargets,
 					)
-					Expect(err).ToNot(HaveOccurred())
+					Expect(err).ToNot(HaveOccurred(),
+						"failed to derive the expected recommended upgrades for cluster %s on version %s",
+						clusterID, clusterVersion)
 					// Asserting both directions: the newest advertised target has to
 					// carry the marker, and nothing the command is not allowed to
 					// recommend may carry it.

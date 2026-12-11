@@ -177,17 +177,22 @@ func (u UpgradeVersionList) RecommendedVersions() []string {
 // `requiredRecommended` is the newest advertised target. The command sorts the
 // advertised targets in descending order and always marks the first row, so that
 // target carries the marker whenever any target is advertised.
-// `allowedRecommended` additionally holds the newest advertised target inside the
-// cluster's current minor, which the command may mark as well; it is the complete
-// set of versions allowed to carry the marker, and it starts with
+// `allowedRecommended` additionally holds the newest advertised *stable* target
+// inside the cluster's current minor, which the command may mark as well; it is
+// the complete set of versions allowed to carry the marker, and it starts with
 // `requiredRecommended`.
 //
-// The in-minor target is allowed rather than required on purpose: the command
-// derives it by reading patch levels with strconv.Atoi, so it does not mark a
-// pre-release target such as a candidate or nightly build, and demanding the
-// marker there would fail the caller on correct command behavior. Candidates
-// older than the cluster are excluded for the same reason, because the command
-// starts that search from the cluster's own patch level.
+// Pre-release targets are skipped when picking the in-minor target, and targets
+// no newer than the cluster are too, because the command reads patch levels with
+// strconv.Atoi starting from the cluster's own patch level: a pre-release patch
+// such as "15-rc" does not parse, so the command passes over it and marks the
+// newest stable patch instead. Including a pre-release here would hide the stable
+// target the command does mark and fail the caller on correct output. Pre-release
+// targets are still listed, and they can still be `requiredRecommended` when one
+// is the newest advertised target overall.
+//
+// The in-minor target is allowed rather than required because the command only
+// marks it when it parses as a plain patch level.
 //
 // Ordering here uses semver while the command sorts with hashicorp/go-version;
 // the two agree on the version strings OCM advertises. An empty advertised list
@@ -221,7 +226,8 @@ func ExpectedRecommendedUpgrades(clusterVersion string, availableUpgrades []stri
 
 		if !upgradeSemVer.GreaterThan(clusterSemVer) ||
 			upgradeSemVer.Major() != clusterSemVer.Major() ||
-			upgradeSemVer.Minor() != clusterSemVer.Minor() {
+			upgradeSemVer.Minor() != clusterSemVer.Minor() ||
+			upgradeSemVer.Prerelease() != "" {
 			continue
 		}
 		if highestInMinorSemVer == nil || upgradeSemVer.GreaterThan(highestInMinorSemVer) {
