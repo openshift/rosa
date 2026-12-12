@@ -8,14 +8,36 @@ import (
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/onsi/ginkgo/v2/types"
 	. "github.com/onsi/gomega"
 
+	"github.com/openshift/rosa/pkg/helper/versions"
 	"github.com/openshift/rosa/tests/ci/labels"
 	"github.com/openshift/rosa/tests/utils/config"
 	"github.com/openshift/rosa/tests/utils/exec/rosacli"
 	"github.com/openshift/rosa/tests/utils/handler"
 	"github.com/openshift/rosa/tests/utils/helper"
 )
+
+// autoscalerPhase2MinVersion is the floor OCP version for Phase-2 cluster autoscaler options
+// (scale-down, expanders, balancing-ignored-labels, max-free-difference-ratio, kube-client-qps,
+// kube-client-burst) on Hosted Control Plane clusters. Clusters Service is authoritative for this
+// gate; these helpers only decide whether a given e2e case is meaningful to run.
+const autoscalerPhase2MinVersion = "4.20.0-0.a"
+
+func clusterSupportsAutoscalerPhase2(clusterService rosacli.ClusterService, clusterID string) bool {
+	version, err := clusterService.GetClusterVersion(clusterID)
+	Expect(err).ToNot(HaveOccurred())
+	supported, err := versions.IsGreaterThanOrEqual(version.RawID, autoscalerPhase2MinVersion)
+	Expect(err).ToNot(HaveOccurred())
+	return supported
+}
+
+func skipIfAutoscalerPhase2Unsupported(clusterService rosacli.ClusterService, clusterID string) {
+	if !clusterSupportsAutoscalerPhase2(clusterService, clusterID) {
+		Skip("Phase-2 cluster autoscaler options require OCP 4.20 or newer")
+	}
+}
 
 var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 
@@ -55,15 +77,20 @@ var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 			Expect(err).ToNot(HaveOccurred())
 		})
 		AfterEach(func() {
-			By("Recover the default autoscaler configuration")
-			_, err := rosaClient.AutoScaler.EditAutoScaler(clusterID,
-				"--max-nodes-total", strconv.Itoa(oldAutoscaler.ResourcesLimits.MaxNodesTotal),
-				"--pod-priority-threshold", strconv.Itoa(oldAutoscaler.PodPriorityThresold),
-				"--max-node-provision-time", oldAutoscaler.MaxNodeProvisionTime,
-				"--max-pod-grace-period", strconv.Itoa(oldAutoscaler.MaxPodGracePeriod),
-			)
-			Expect(err).ToNot(HaveOccurred())
+			// A skipped spec never edited anything, so there is nothing to clear: skip the reset too,
+			// rather than let DeleteAutoScaler run anyway and clear a configuration this test didn't
+			// touch (Ginkgo still runs this AfterEach after a skip, whether from the BeforeEach above
+			// for a non-hosted cluster, or mid-test from a Phase-2 version-gate skip).
+			if CurrentSpecReport().State == types.SpecStateSkipped {
+				return
+			}
 
+			By("Reset the autoscaler to its default values")
+			// rosa delete autoscaler resets an HCP autoscaler to Clusters Service defaults instead of
+			// removing it. This resets every field, Phase-1 and Phase-2, so every test in this block
+			// starts from the same known state regardless of what the previous test changed.
+			_, err := rosaClient.AutoScaler.DeleteAutoScaler(clusterID)
+			Expect(err).ToNot(HaveOccurred())
 		})
 		It("Validation info/error about the MaxNodeLimit and MaxNodeLimitation - [id:79848]",
 			labels.Critical, labels.Runtime.Day2, labels.FedRAMP,
@@ -233,6 +260,11 @@ var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 					helper.ExpectErrorWithMessage(err, expectedMsg)
 				}
 				By("Check Validation for unsupported flags")
+				// log-verbosity remains Classic-only after Phase-2: it is not in the Phase-2 field set,
+				// so it still hits the rejected list. The supported-flags list grew from 4 to 15 with
+				// Phase-2 (scale-down, balancing-ignored-labels, expanders, max-free-difference-ratio,
+				// kube-client-qps, kube-client-burst), so only check for representative old and new
+				// entries rather than the full exact list, which is an implementation detail.
 				_, err = rosaClient.AutoScaler.EditAutoScaler(clusterID,
 					"--log-verbosity", "2",
 					"--pod-priority-threshold", strconv.Itoa(oldAutoscaler.PodPriorityThresold),
@@ -240,12 +272,18 @@ var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 					"--max-pod-grace-period", strconv.Itoa(oldAutoscaler.MaxPodGracePeriod),
 					"--max-nodes-total", strconv.Itoa(oldAutoscaler.ResourcesLimits.MaxNodesTotal),
 				)
-				helper.ExpectErrorWithMessage(err, "Unable to use flag")
+				helper.ExpectErrorWithMessage(err, "Unable to use flag '--log-verbosity'")
 				Expect(err.Error()).To(ContainSubstring("Supported flags are:"))
-				Expect(err.Error()).To(ContainSubstring("'max-nodes-total',"))
-				Expect(err.Error()).To(ContainSubstring("'max-pod-grace-period',"))
-				Expect(err.Error()).To(ContainSubstring("'max-node-provision-time',"))
-				Expect(err.Error()).To(ContainSubstring("'pod-priority-threshold'"))
+				Expect(err.Error()).To(ContainSubstring("'--max-nodes-total'"))
+				Expect(err.Error()).To(ContainSubstring("'--max-pod-grace-period'"))
+				Expect(err.Error()).To(ContainSubstring("'--max-node-provision-time'"))
+				Expect(err.Error()).To(ContainSubstring("'--pod-priority-threshold'"))
+				Expect(err.Error()).To(ContainSubstring("'--scale-down-enabled'"))
+				Expect(err.Error()).To(ContainSubstring("'--balancing-ignored-labels'"))
+				Expect(err.Error()).To(ContainSubstring("'--expanders'"))
+				Expect(err.Error()).To(ContainSubstring("'--max-free-difference-ratio'"))
+				Expect(err.Error()).To(ContainSubstring("'--kube-client-qps'"))
+				Expect(err.Error()).To(ContainSubstring("'--kube-client-burst'"))
 
 				By("Try to create a new autoscaler")
 				_, err = rosaClient.AutoScaler.CreateAutoScaler(clusterID)
@@ -253,14 +291,6 @@ var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 				Expect(err.Error()).To(
 					ContainSubstring(
 						"Hosted Control Plane clusters do not support cluster-autoscaler configuration"),
-				)
-
-				By("Try to delete the autoscaler")
-				_, err = rosaClient.AutoScaler.DeleteAutoScaler(clusterID)
-				Expect(err).To(HaveOccurred())
-				Expect(err.Error()).To(
-					ContainSubstring(
-						"hosted control plane clusters do not support cluster-autoscaler configuration"),
 				)
 
 				By("Try to edit the autoscaler in interactive mode")
@@ -300,6 +330,271 @@ var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 				Expect(costomAutoscalerConfig.MaxNodeProvisionTime).To(Equal(maxNodeProvisionTime))
 				Expect(strconv.Itoa(costomAutoscalerConfig.MaxPodGracePeriod)).To(Equal(maxPodGracePeriod))
 				Expect(strconv.Itoa(costomAutoscalerConfig.ResourcesLimits.MaxNodesTotal)).To(Equal(maxNodesTotal))
+			})
+
+		It("Edit and describe all Phase-2 autoscaler options for hosted-cp cluster - [id:ROSAENG-74229-01]",
+			labels.Critical, labels.Runtime.Day2, labels.FedRAMP,
+			func() {
+				skipIfAutoscalerPhase2Unsupported(clusterService, clusterID)
+
+				By("Edit the autoscaler with every Phase-2 flag")
+				_, err := rosaClient.AutoScaler.EditAutoScaler(clusterID,
+					"--scale-down-enabled",
+					"--scale-down-unneeded-time", "10m",
+					"--scale-down-utilization-threshold", "0.5",
+					"--scale-down-delay-after-add", "10m",
+					"--scale-down-delay-after-delete", "0s",
+					"--scale-down-delay-after-failure", "3m",
+					"--balancing-ignored-labels", "custom.label/zone",
+					"--expanders", "Priority,LeastWaste",
+					"--max-free-difference-ratio", "0.1",
+					"--kube-client-qps", "200",
+					"--kube-client-burst", "300",
+				)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Describe the autoscaler and check every Phase-2 value")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err := rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				autoscaler := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&autoscaler)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(autoscaler.ScaleDown.Enabled).To(Equal(true))
+				Expect(autoscaler.ScaleDown.UnneededTime).To(Equal("10m"))
+				Expect(autoscaler.ScaleDown.UtilizationThreshold).To(Equal("0.5"))
+				Expect(autoscaler.ScaleDown.DelayAfterAdd).To(Equal("10m"))
+				Expect(autoscaler.ScaleDown.DelayAfterDelete).To(Equal("0s"))
+				Expect(autoscaler.ScaleDown.DelayAfterFailure).To(Equal("3m"))
+				Expect(autoscaler.BalancingIgnoredLabels).To(ContainElement("custom.label/zone"))
+				// Expander order is significant: the autoscaler tries the first expander first.
+				Expect(autoscaler.Expanders).To(Equal([]string{"Priority", "LeastWaste"}))
+				Expect(autoscaler.MaxFreeDifferenceRatio).To(Equal("0.1"))
+				Expect(autoscaler.KubeClientQPS).To(Equal(200))
+				Expect(autoscaler.KubeClientBurst).To(Equal(300))
+			})
+
+		It("Editing a single Phase-1 field does not change any other HCP autoscaler field - "+
+			"[id:ROSAENG-74229-02]",
+			labels.Critical, labels.Runtime.Day2, labels.FedRAMP,
+			func() {
+				// Unlike the other cases in this Describe block, this does not skip on clusters older
+				// than 4.20. Phase-1 fields have no version floor, and this specifically proves the HCP
+				// edit path's move from a dense, GET-then-merge request to a sparse one did not regress
+				// the 4 fields that worked before Phase-2 existed. Where the cluster does support
+				// Phase-2, the baseline below also configures those fields, to additionally prove the
+				// sparse body does not clear them either.
+				By("Configure a non-default baseline")
+				baselineFlags := []string{
+					"--max-pod-grace-period", "610",
+					"--pod-priority-threshold", "-5",
+					"--max-node-provision-time", "20m",
+				}
+				if clusterSupportsAutoscalerPhase2(clusterService, clusterID) {
+					baselineFlags = append(baselineFlags,
+						"--scale-down-enabled",
+						"--scale-down-unneeded-time", "11m",
+						"--balancing-ignored-labels", "baseline.label/zone",
+						"--expanders", "LeastWaste,Priority",
+						"--max-free-difference-ratio", "0.2",
+						"--kube-client-qps", "150",
+						"--kube-client-burst", "250",
+					)
+				}
+				_, err := rosaClient.AutoScaler.EditAutoScaler(clusterID, baselineFlags...)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Describe the autoscaler before the single-field edit")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err := rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				before := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&before)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Edit only max-nodes-total")
+				newMaxNodesTotal := before.ResourcesLimits.MaxNodesTotal + 1
+				_, err = rosaClient.AutoScaler.EditAutoScaler(clusterID,
+					"--max-nodes-total", strconv.Itoa(newMaxNodesTotal),
+				)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Describe the autoscaler after the single-field edit")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err = rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				after := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&after)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Check that only max-nodes-total changed")
+				Expect(after.ResourcesLimits.MaxNodesTotal).To(Equal(newMaxNodesTotal))
+				Expect(after.MaxPodGracePeriod).To(Equal(before.MaxPodGracePeriod))
+				Expect(after.PodPriorityThresold).To(Equal(before.PodPriorityThresold))
+				Expect(after.MaxNodeProvisionTime).To(Equal(before.MaxNodeProvisionTime))
+				Expect(after.ScaleDown).To(Equal(before.ScaleDown))
+				Expect(after.BalancingIgnoredLabels).To(Equal(before.BalancingIgnoredLabels))
+				Expect(after.Expanders).To(Equal(before.Expanders))
+				Expect(after.MaxFreeDifferenceRatio).To(Equal(before.MaxFreeDifferenceRatio))
+				Expect(after.KubeClientQPS).To(Equal(before.KubeClientQPS))
+				Expect(after.KubeClientBurst).To(Equal(before.KubeClientBurst))
+			})
+
+		It("Disabling scale-down on hosted-cp cluster clears only the scale-down block - "+
+			"[id:ROSAENG-74229-03]",
+			labels.Critical, labels.Runtime.Day2, labels.FedRAMP,
+			func() {
+				skipIfAutoscalerPhase2Unsupported(clusterService, clusterID)
+
+				By("Configure scale-down settings")
+				_, err := rosaClient.AutoScaler.EditAutoScaler(clusterID,
+					"--scale-down-enabled",
+					"--scale-down-unneeded-time", "10m",
+					"--scale-down-utilization-threshold", "0.5",
+					"--scale-down-delay-after-add", "10m",
+					"--scale-down-delay-after-delete", "0s",
+					"--scale-down-delay-after-failure", "3m",
+				)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Disable scale-down")
+				// This is the case most likely to ship broken: Clusters Service rejects a request that
+				// both disables scale-down and carries a scale-down subfield, so the sparse HCP request
+				// must carry only {"scale_down":{"enabled":false}} here, nothing else.
+				_, err = rosaClient.AutoScaler.EditAutoScaler(clusterID, "--scale-down-enabled=false")
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Describe the autoscaler and check scale-down shows only Enabled: No")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err := rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				autoscaler := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&autoscaler)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(autoscaler.ScaleDown.Enabled).To(Equal(false))
+				Expect(autoscaler.ScaleDown.UnneededTime).To(BeEmpty())
+				Expect(autoscaler.ScaleDown.UtilizationThreshold).To(BeEmpty())
+				Expect(autoscaler.ScaleDown.DelayAfterAdd).To(BeEmpty())
+				Expect(autoscaler.ScaleDown.DelayAfterDelete).To(BeEmpty())
+				Expect(autoscaler.ScaleDown.DelayAfterFailure).To(BeEmpty())
+			})
+
+		It("Clearing balancing-ignored-labels removes all labels on hosted-cp cluster - "+
+			"[id:ROSAENG-74229-04]",
+			labels.Critical, labels.Runtime.Day2, labels.FedRAMP,
+			func() {
+				skipIfAutoscalerPhase2Unsupported(clusterService, clusterID)
+
+				By("Set balancing-ignored-labels")
+				_, err := rosaClient.AutoScaler.EditAutoScaler(clusterID,
+					"--balancing-ignored-labels", "a,b",
+				)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Clear balancing-ignored-labels")
+				_, err = rosaClient.AutoScaler.EditAutoScaler(clusterID,
+					"--balancing-ignored-labels", "",
+				)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Describe the autoscaler and check no labels remain")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err := rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				autoscaler := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&autoscaler)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(autoscaler.BalancingIgnoredLabels).To(BeEmpty())
+			})
+
+		It("Resetting hosted-cp autoscaler restores default values - [id:ROSAENG-74229-05]",
+			labels.Critical, labels.Runtime.Day2, labels.FedRAMP,
+			func() {
+				skipIfAutoscalerPhase2Unsupported(clusterService, clusterID)
+
+				// oldAutoscaler (captured by this Describe block's BeforeEach) is whatever the cluster's
+				// autoscaler happened to be at the start of this test, not necessarily Clusters Service's
+				// actual defaults: if a prior test's own AfterEach reset didn't fully take effect, or
+				// this test runs in isolation (e.g. via --ginkgo.focus), that assumption would be wrong,
+				// and resetting would then be compared against the wrong expected values. Reset first and
+				// describe the result, to establish the real defaults from Clusters Service itself before
+				// changing anything.
+				By("Reset the autoscaler and describe it to record the real default values")
+				_, err := rosaClient.AutoScaler.DeleteAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err := rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				defaults := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&defaults)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Change several values away from their defaults")
+				_, err = rosaClient.AutoScaler.EditAutoScaler(clusterID,
+					"--max-nodes-total", strconv.Itoa(defaults.ResourcesLimits.MaxNodesTotal+1),
+					"--scale-down-enabled=false",
+					"--expanders", "LeastWaste",
+					"--kube-client-qps", "999",
+				)
+				Expect(err).ToNot(HaveOccurred())
+
+				// A successful EditAutoScaler call alone doesn't prove the values actually changed. Without
+				// this check, a reset that does nothing would still pass the comparison below, since it
+				// would just compare defaults against defaults.
+				By("Describe the autoscaler and check the changed values actually took effect")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err = rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				changed := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&changed)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(changed.ResourcesLimits.MaxNodesTotal).To(Equal(defaults.ResourcesLimits.MaxNodesTotal + 1))
+				Expect(changed.ScaleDown.Enabled).To(BeFalse())
+				Expect(changed.Expanders).To(Equal([]string{"LeastWaste"}))
+				Expect(changed.KubeClientQPS).To(Equal(999))
+				Expect(changed).NotTo(Equal(defaults))
+
+				By("Reset the autoscaler to its default values again")
+				_, err = rosaClient.AutoScaler.DeleteAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+
+				By("Describe the autoscaler and check it matches the recorded defaults")
+				rosaClient.Runner.YamlFormat()
+				yamlOutput, err = rosaClient.AutoScaler.DescribeAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
+				rosaClient.Runner.UnsetFormat()
+
+				reset := rosacli.Autoscaler{}
+				err = rosaClient.Parser.TextData.Input(yamlOutput).Parse().YamlToObj(&reset)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(reset.ResourcesLimits.MaxNodesTotal).To(Equal(defaults.ResourcesLimits.MaxNodesTotal))
+				Expect(reset.ScaleDown).To(Equal(defaults.ScaleDown))
+				Expect(reset.Expanders).To(Equal(defaults.Expanders))
+				Expect(reset.KubeClientQPS).To(Equal(defaults.KubeClientQPS))
+
+				By("Reset again and check it is still successful")
+				_, err = rosaClient.AutoScaler.DeleteAutoScaler(clusterID)
+				Expect(err).ToNot(HaveOccurred())
 			})
 	})
 
@@ -562,14 +857,9 @@ var _ = Describe("Autoscaler", labels.Feature.Autoscaler, func() {
 						Expect(textData).To(ContainSubstring("Unable to use flag"))
 						Expect(textData).To(ContainSubstring("when editing a Hosted Control Plane cluster autoscaler"))
 
-						By("Delete the autoscaler of the cluster")
-						resp, err = rosaClient.AutoScaler.DeleteAutoScaler(clusterID)
-						Expect(err).To(HaveOccurred())
-						textData = rosaClient.Parser.TextData.Input(resp).Parse().Tip()
-						Expect(textData).
-							To(
-								ContainSubstring(
-									"ERR: hosted control plane clusters do not support cluster-autoscaler configuration"))
+						// DELETE on an HCP cluster used to be rejected outright. Phase-2 repurposes it as
+						// a reset to default values instead, see the "autoscaler testing on hosted-cp
+						// cluster" block for that coverage.
 					})
 
 				It("for classic non-autoscaler cluster",
