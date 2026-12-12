@@ -23,6 +23,7 @@ import (
 	"github.com/openshift/rosa/pkg/clusterautoscaler"
 	"github.com/openshift/rosa/pkg/helper/roles"
 	urlHelper "github.com/openshift/rosa/pkg/helper/url"
+	"github.com/openshift/rosa/pkg/interactive"
 	"github.com/openshift/rosa/pkg/ocm"
 	"github.com/openshift/rosa/pkg/rosa"
 	"github.com/openshift/rosa/pkg/seaplane"
@@ -91,7 +92,7 @@ func runSeaplane(r *rosa.Runtime) {
 }
 
 // runSeaplaneCreate retains the generated workflow and extends requests for
-// proxy fields that the pinned SDK does not yet represent.
+// fields that the pinned SDK does not yet represent.
 func runSeaplaneCreate(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command) error {
 	runtime := *r
 	var proxy *seaplane.ClusterProxy
@@ -100,19 +101,24 @@ func runSeaplaneCreate(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command)
 			HTTPProxy: args.httpProxy, HTTPSProxy: args.httpsProxy, NoProxy: strings.Join(args.noProxySlice, ","),
 		}
 	}
-	if proxy != nil || args.additionalTrustBundleFile != "" {
-		runtime.SeaplaneClient = seaplane.WithClusterProxy(r.SeaplaneClient, proxy, args.additionalTrustBundleFile)
+	channel := strings.TrimSpace(args.channel)
+	if channel != "" || proxy != nil || args.additionalTrustBundleFile != "" {
+		runtime.SeaplaneClient = seaplane.WithClusterCreateFields(r.SeaplaneClient, seaplane.ClusterCreateFields{
+			Channel: channel, Proxy: proxy, TrustBundleFile: args.additionalTrustBundleFile,
+		})
 	}
 	handler := &seaplaneClusterCreate{cmd: cmd, describeSubnets: seaplaneDescribeSubnets}
+	input := seaplaneClusterInput
+	input.Version = args.version
 	if args.dryRun {
-		if err := handler.PreRequest(ctx, &runtime, &seaplaneClusterInput); err != nil {
+		if err := handler.PreRequest(ctx, &runtime, &input); err != nil {
 			return err
 		}
 		r.Reporter.Infof("Cluster %q passed Seaplane preflight checks; no Platform API create request was sent.",
-			seaplaneClusterInput.Name)
+			input.Name)
 		return nil
 	}
-	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, &seaplaneClusterInput, handler)
+	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, &input, handler)
 }
 
 // seaplaneClusterCreate implements seaplanepathbind.ClusterCreateHandler for rosa create cluster.
@@ -121,6 +127,33 @@ type seaplaneClusterCreate struct {
 	seaplanepathbind.GeneratedClusterCreatePrompt
 	cmd             *cobra.Command
 	describeSubnets func(context.Context, awssdk.Config, string) (*ec2svc.DescribeSubnetsOutput, error)
+}
+
+func (h *seaplaneClusterCreate) Prompt(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command, input *seaplanepathbind.ClusterCreateInput) error {
+	if strings.TrimSpace(args.channel) == "" {
+		return h.GeneratedClusterCreatePrompt.Prompt(ctx, r, cmd, input)
+	}
+
+	for _, field := range []struct {
+		flag, question string
+		value          *string
+	}{
+		{"cluster-name", "Unique name of the cluster.", &args.clusterName},
+		{"subnet-id", "Subnet ID for the cluster.", &input.SubnetID},
+		{"operator-roles-prefix", "Prefix for all IAM operator role names.", &args.operatorRolesPrefix},
+	} {
+		if *field.value != "" || (field.flag == "subnet-id" && len(args.subnetIDs) > 0) {
+			continue
+		}
+		value, err := interactive.GetString(interactive.Input{
+			Question: field.question, Help: cmd.Flags().Lookup(field.flag).Usage, Required: true,
+		})
+		if err != nil {
+			return err
+		}
+		*field.value = value
+	}
+	return nil
 }
 
 func (h *seaplaneClusterCreate) PreRequest(
@@ -182,9 +215,15 @@ func (h *seaplaneClusterCreate) PreRequest(
 	if input.SubnetID == "" {
 		return fmt.Errorf("--subnet-id (or --subnet-ids) is required")
 	}
-	if strings.TrimSpace(input.Version) == "" {
-		return fmt.Errorf("--version is required for Seaplane cluster creation; provide a full OCP release image pullspec")
+	channel := strings.TrimSpace(args.channel)
+	version := strings.TrimSpace(input.Version)
+	switch {
+	case channel == "" && version == "":
+		return fmt.Errorf("specify --channel or a full OCP release image with --version")
+	case channel != "" && version != "":
+		return fmt.Errorf("--channel and --version are mutually exclusive for Seaplane cluster creation")
 	}
+	input.Version = version
 	if err := validateSeaplaneNetworkType(args.networkType); err != nil {
 		return err
 	}
