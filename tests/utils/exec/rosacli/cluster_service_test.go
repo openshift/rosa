@@ -402,3 +402,68 @@ func prependPathEnv(prefix string) []string {
 
 	return append(envs, "PATH="+prefix)
 }
+
+var _ = Describe("Advertised upgrade targets", func() {
+	parseClusterDescription := func(description string) *jsonData {
+		return NewParser().JsonData.Input(*bytes.NewBufferString(description)).Parse()
+	}
+
+	It("returns the cluster version and the advertised targets", func() {
+		clusterVersion, targets, err := advertisedUpgradeTargets(
+			parseClusterDescription(`{"version":{"raw_id":"5.0.3","available_upgrades":["5.0.4","5.1.0"]}}`),
+			testClusterID,
+		)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(clusterVersion).To(Equal("5.0.3"))
+		Expect(targets).To(Equal([]string{"5.0.4", "5.1.0"}))
+	})
+
+	It("returns an empty target list when the cluster is offered no upgrade", func() {
+		clusterVersion, targets, err := advertisedUpgradeTargets(
+			parseClusterDescription(`{"version":{"raw_id":"5.0.3"}}`),
+			testClusterID,
+		)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(clusterVersion).To(Equal("5.0.3"))
+		Expect(targets).To(Equal([]string{}))
+	})
+
+	It("returns an empty target list when the advertised list is empty", func() {
+		_, targets, err := advertisedUpgradeTargets(
+			parseClusterDescription(`{"version":{"raw_id":"5.0.3","available_upgrades":[]}}`),
+			testClusterID,
+		)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(targets).To(Equal([]string{}))
+	})
+
+	It("fails when the cluster description carries no version", func() {
+		_, _, err := advertisedUpgradeTargets(
+			parseClusterDescription(`{"version":{"raw_id":"  "}}`),
+			testClusterID,
+		)
+
+		Expect(err).To(MatchError(ContainSubstring("returned an empty raw version")))
+	})
+
+	It("fails when the advertised upgrades are not a list", func() {
+		_, _, err := advertisedUpgradeTargets(
+			parseClusterDescription(`{"version":{"raw_id":"5.0.3","available_upgrades":"5.0.4"}}`),
+			testClusterID,
+		)
+
+		Expect(err).To(MatchError(ContainSubstring("available_upgrades of unexpected type string")))
+	})
+
+	It("fails when an advertised upgrade is not a version string", func() {
+		_, _, err := advertisedUpgradeTargets(
+			parseClusterDescription(`{"version":{"raw_id":"5.0.3","available_upgrades":[504]}}`),
+			testClusterID,
+		)
+
+		Expect(err).To(MatchError(ContainSubstring("upgrade target 504 of unexpected type")))
+	})
+})
