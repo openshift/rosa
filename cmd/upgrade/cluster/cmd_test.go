@@ -77,6 +77,7 @@ var _ = Describe("Upgrade", Ordered, func() {
 	BeforeEach(func() {
 		testRuntime.InitRuntime()
 		args.dryRun = false
+		args.skipEligibilityChecks = true // existing tests don't stub eligibility check API calls
 	})
 
 	It("Fails if cluster is not hypershift and we are using hypershift specific flags", func() {
