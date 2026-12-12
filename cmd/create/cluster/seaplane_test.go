@@ -508,9 +508,11 @@ var _ = Describe("runSeaplane", func() {
 		Expect(exited).To(BeTrue())
 	})
 
-	It("sends proxy settings in the serialized create request", func() {
+	It("sends the selected channel and proxy settings in the serialized create request", func() {
 		originalArgs := args
 		DeferCleanup(func() { args = originalArgs })
+		args.channel = "stable-4.22"
+		args.version = ""
 		args.httpProxy = "http://10.0.0.226:8080"
 		args.httpsProxy = "https://10.0.0.226:8080"
 		args.noProxySlice = []string{"quay.io"}
@@ -528,7 +530,9 @@ var _ = Describe("runSeaplane", func() {
 			var request map[string]any
 			Expect(json.NewDecoder(req.Body).Decode(&request)).To(Succeed())
 			spec := request["spec"].(map[string]any)
+			Expect(spec["channel"]).To(Equal("stable-4.22"))
 			hosted := spec["hostedCluster"].(map[string]any)
+			Expect(hosted["release"].(map[string]any)["image"]).To(BeEmpty())
 			configuration := hosted["configuration"].(map[string]any)
 			Expect(configuration["proxy"]).To(Equal(map[string]any{
 				"httpProxy":  "http://10.0.0.226:8080",
@@ -565,18 +569,28 @@ var _ = Describe("runSeaplane", func() {
 		Expect(exited).To(BeTrue())
 	})
 
-	DescribeTable("rejects a missing release image before creating a cluster",
+	DescribeTable("rejects a missing release selection before creating a cluster",
 		func(version string) {
 			args.version = version
 			handler := &seaplaneClusterCreate{}
 			err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
 			Expect(err).To(MatchError(
-				"--version is required for Seaplane cluster creation; provide a full OCP release image pullspec",
+				"specify --channel or a full OCP release image with --version",
 			))
 		},
 		Entry("empty version", ""),
 		Entry("whitespace version", "  "),
 	)
+
+	It("rejects selecting both a channel and a release image", func() {
+		originalArgs := args
+		DeferCleanup(func() { args = originalArgs })
+		args.channel = "stable-4.22"
+		args.version = "example.test/release:4.22.1"
+		handler := &seaplaneClusterCreate{}
+		err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
+		Expect(err).To(MatchError("--channel and --version are mutually exclusive for Seaplane cluster creation"))
+	})
 
 	It("rejects an invalid network type before creating a cluster", func() {
 		args.networkType = "invalid-network-type"

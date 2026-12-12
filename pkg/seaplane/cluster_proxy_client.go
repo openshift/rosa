@@ -16,48 +16,50 @@ import (
 	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 )
 
-// WithClusterProxy extends create requests through the SDK's authenticated REST
-// client, retaining the generated workflow and delegating all other operations.
-func WithClusterProxy(client seaplaneclientset.Interface, proxy *ClusterProxy,
-	trustBundleFile string) seaplaneclientset.Interface {
-	return &clusterProxyClient{Interface: client, proxy: proxy, trustBundleFile: trustBundleFile}
+// ClusterCreateFields contains create fields the pinned SDK does not yet expose.
+type ClusterCreateFields struct {
+	Channel         string
+	Proxy           *ClusterProxy
+	TrustBundleFile string
 }
 
-type clusterProxyClient struct {
+// WithClusterCreateFields extends create requests through the authenticated SDK client.
+func WithClusterCreateFields(client seaplaneclientset.Interface, fields ClusterCreateFields) seaplaneclientset.Interface {
+	return &clusterCreateClientset{Interface: client, fields: fields}
+}
+
+type clusterCreateClientset struct {
 	seaplaneclientset.Interface
-	proxy           *ClusterProxy
-	trustBundleFile string
+	fields ClusterCreateFields
 }
 
-func (c *clusterProxyClient) SeaplaneV1alpha1() platform.V1alpha1PublicInterface {
-	return &clusterProxyPublicClient{
+func (c *clusterCreateClientset) SeaplaneV1alpha1() platform.V1alpha1PublicInterface {
+	return &clusterCreatePublicClient{
 		V1alpha1PublicInterface: c.Interface.SeaplaneV1alpha1(),
-		proxy:                   c.proxy, trustBundleFile: c.trustBundleFile,
+		fields:                  c.fields,
 	}
 }
 
-type clusterProxyPublicClient struct {
+type clusterCreatePublicClient struct {
 	platform.V1alpha1PublicInterface
-	proxy           *ClusterProxy
-	trustBundleFile string
+	fields ClusterCreateFields
 }
 
-func (c *clusterProxyPublicClient) Clusters() platform.ClusterInterface {
-	return &clusterProxyCreateClient{
+func (c *clusterCreatePublicClient) Clusters() platform.ClusterInterface {
+	return &clusterCreateClient{
 		ClusterInterface: c.V1alpha1PublicInterface.Clusters(), restClient: c.RESTClient(),
-		proxy: c.proxy, trustBundleFile: c.trustBundleFile,
+		fields: c.fields,
 	}
 }
 
-type clusterProxyCreateClient struct {
+type clusterCreateClient struct {
 	platform.ClusterInterface
-	restClient      rest.Interface
-	proxy           *ClusterProxy
-	trustBundleFile string
+	restClient rest.Interface
+	fields     ClusterCreateFields
 }
 
 // The embedded SDK fields retain the normal create body; explicit fields extend
-// only the portions whose proxy and trust-bundle properties the SDK cannot encode.
+// only the portions the current SDK cannot encode.
 type clusterCreateRequest struct {
 	*v1alpha1.Cluster
 	Spec clusterCreateSpec `json:"spec"`
@@ -65,6 +67,7 @@ type clusterCreateRequest struct {
 
 type clusterCreateSpec struct {
 	v1alpha1.ClusterSpec
+	Channel               string                  `json:"channel,omitempty"`
 	HostedCluster         clusterCreateHostedSpec `json:"hostedCluster"`
 	AdditionalTrustBundle *string                 `json:"additionalTrustBundle,omitempty"`
 }
@@ -79,7 +82,7 @@ type clusterCreateConfiguration struct {
 	Proxy *ClusterProxy `json:"proxy,omitempty"`
 }
 
-func (c *clusterProxyCreateClient) Create(ctx context.Context, obj *v1alpha1.Cluster,
+func (c *clusterCreateClient) Create(ctx context.Context, obj *v1alpha1.Cluster,
 	_ platform.CreateOptions) (*v1alpha1.Cluster, error) {
 	if obj == nil {
 		return nil, fmt.Errorf("cluster is required")
@@ -88,18 +91,19 @@ func (c *clusterProxyCreateClient) Create(ctx context.Context, obj *v1alpha1.Clu
 		Cluster: obj,
 		Spec: clusterCreateSpec{
 			ClusterSpec: obj.Spec,
+			Channel:     c.fields.Channel,
 			HostedCluster: clusterCreateHostedSpec{
 				HostedClusterSpecPassthrough: obj.Spec.HostedCluster,
 			},
 		},
 	}
-	if configuration := obj.Spec.HostedCluster.Configuration; configuration != nil || c.proxy != nil {
+	if configuration := obj.Spec.HostedCluster.Configuration; configuration != nil || c.fields.Proxy != nil {
 		request.Spec.HostedCluster.Configuration = &clusterCreateConfiguration{
-			ClusterConfiguration: configuration, Proxy: c.proxy,
+			ClusterConfiguration: configuration, Proxy: c.fields.Proxy,
 		}
 	}
-	if c.trustBundleFile != "" {
-		bundle, err := os.ReadFile(c.trustBundleFile)
+	if c.fields.TrustBundleFile != "" {
+		bundle, err := os.ReadFile(c.fields.TrustBundleFile)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read additional trust bundle file: %w", err)
 		}
@@ -108,7 +112,7 @@ func (c *clusterProxyCreateClient) Create(ctx context.Context, obj *v1alpha1.Clu
 	}
 	data, err := json.Marshal(request)
 	if err != nil {
-		return nil, fmt.Errorf("failed to encode cluster proxy request: %w", err)
+		return nil, fmt.Errorf("failed to encode cluster create request: %w", err)
 	}
 	result := c.restClient.Post().Resource("clusters").Body(data).Do(ctx)
 	if err := result.Error(); err != nil {
