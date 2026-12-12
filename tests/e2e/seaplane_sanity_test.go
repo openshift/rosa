@@ -533,16 +533,20 @@ var _ = Describe("Seaplane sanity",
 			})
 
 			By("Creating cluster via CLI")
-			version := os.Getenv("SEAPLANE_VERSION")
-			if version == "" {
-				version = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
-			}
 			createArgs := []string{
 				"--cluster-name", clusterName,
 				"--subnet-ids", subnetID,
 				"--operator-roles-prefix", rolesPrefix,
 				"--oidc-config-id", oidcConfigID,
-				"--version", version,
+			}
+			if channel := os.Getenv("SEAPLANE_CHANNEL"); channel != "" {
+				createArgs = append(createArgs, "--channel", channel)
+			} else {
+				version := os.Getenv("SEAPLANE_VERSION")
+				if version == "" {
+					version = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
+				}
+				createArgs = append(createArgs, "--version", version)
 			}
 			_, err = rosacli.NewClient().Runner.
 				Cmd("create", "cluster").
