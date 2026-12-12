@@ -7,7 +7,9 @@ core layer (`pkg/`). It defines the type conventions for data that crosses
 the boundary between the CLI layer and core layer, as described in
 [ARCHITECTURE.md](ARCHITECTURE.md#boundary-rules). For error handling,
 wrapping, and CLI translation conventions, see
-[error-conventions.md](error-conventions.md).
+[error-conventions.md](error-conventions.md). For how a workflow reports
+progress or a non-blocking warning while it runs, see
+[progress-warning-contracts.md](progress-warning-contracts.md).
 
 ## Lifecycle
 
@@ -555,15 +557,16 @@ or pass to another workflow:
 - Structured warnings or advisories (not pre-formatted warning strings).
 - Operation metadata: was this a no-op, which resources were affected.
 
-```go
-type Warning struct {
-    Code    string
-    Message string
-}
+`Warning` is `pkg/status.Warning` (`Code status.Code`, `Message string`), the
+same type a workflow reports in real time through `status.Observer`. See
+[progress-warning-contracts.md](progress-warning-contracts.md) for the full
+contract and for why a `Warning` appended here must also be reported through
+`Observer`, not one or the other.
 
+```go
 type CreateMachinePoolResult struct {
     MachinePool *MachinePool
-    Warnings    []Warning
+    Warnings    []status.Warning
 }
 
 type ListMachinePoolsResult struct {
@@ -670,6 +673,19 @@ func DescribeMachinePool(ctx context.Context, client DescribeMachinePoolClient, 
 Do not accept `*rosa.Runtime` as a parameter. It bundles CLI lifecycle
 (Reporter, Cobra runner wrappers) with client access. Accept the specific
 client interfaces the workflow needs.
+
+A workflow with real steps or non-blocking conditions worth reporting also
+accepts a `status.Observer`, positioned alongside its client interface:
+
+```go
+func CreateIAMServiceAccount(ctx context.Context, client CreateIAMServiceAccountClient,
+    observer status.Observer, req CreateIAMServiceAccountRequest) (*CreateIAMServiceAccountResult, error)
+```
+
+See [progress-warning-contracts.md](progress-warning-contracts.md) for the
+full contract, including when a workflow should accept `Observer` at all
+and how to decide whether some other cross-cutting concern deserves its own
+parameter or belongs on `ctx` instead.
 
 ### Client Interfaces Are Scoped Per Workflow, Not Per Package
 

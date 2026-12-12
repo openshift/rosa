@@ -20,12 +20,18 @@ below, and each category has exactly one owning layer:
 
 - **The core layer (`pkg/`) never produces user-facing output.** It returns
   data and errors (see [ARCHITECTURE.md](ARCHITECTURE.md#boundary-rules)). A
-  workflow function cannot call `reporter.Infof`, build a display string,
-  or decide what the user sees. The exceptions are the two core-layer
-  diagnostic logging mechanisms: `pkg/log`, which a workflow may call
-  directly, and `pkg/logging`, which `pkg/aws`, `pkg/ocm`, and `pkg/version`
-  already construct directly to configure SDK client loggers. Neither
-  carries presentation concerns or is part of the output contract (see
+  workflow function cannot call `reporter.Infof`, decide which stream a
+  message goes to, or otherwise decide what the user sees. It may construct
+  the `Message` string on a `ProgressEvent`/`Warning` it hands to
+  `status.Observer` (see
+  [progress-warning-contracts.md](progress-warning-contracts.md)): that
+  string becomes user-facing output only once the CLI layer renders it, so
+  the workflow itself still never produces output or touches a stream. The
+  other exceptions are the two core-layer diagnostic logging mechanisms:
+  `pkg/log`, which a workflow may call directly, and `pkg/logging`, which
+  `pkg/aws`, `pkg/ocm`, and `pkg/version` already construct directly to
+  configure SDK client loggers. None of these three carries presentation
+  concerns or decides what the user sees (see
   [Diagnostic logging](#diagnostic-logging) below).
 - **The CLI layer (`cmd/`, and `pkg/reporter`/`pkg/output`/`pkg/interactive`
   today, moving to `internal/cli/`) owns every other category below.** It
@@ -44,19 +50,26 @@ treat them as off-limits imports per
 
 | Category | Produced by | Mechanism | Stream | Returned, emitted, logged, or rendered? |
 |----------|-------------|-----------|--------|------------------------------------------|
-| Progress | CLI layer | `reporter.Infof` | stdout | Emitted through the `reporter.Logger` interface, during the operation |
+| Progress | CLI layer, or core layer via `status.Observer` rendered by the CLI layer | `reporter.Infof` | stdout, when rendered | Emitted through the `reporter.Logger` interface, during the operation, but only when the `Observer` in use renders it: `status.Discard`, or an `Observer` built on a `discardReporter{}`-backed reporter (see the worked example's `--output json/yaml` handling), means the event reaches no stream at all |
 | Final result (success message) | CLI layer | `reporter.Infof`, reading a workflow's `Result` | stdout | Emitted through `reporter.Logger`, once, after the workflow returns |
-| Warning | CLI layer | `reporter.Warnf` | stderr | Emitted through `reporter.Logger`, auto-reformatted as JSON under `--output json/yaml` when that reporter is `StructuredReporter`-wrapped |
+| Warning | CLI layer, or core layer via `status.Observer` rendered by the CLI layer | `reporter.Warnf` | stderr, when rendered | Emitted through `reporter.Logger`, auto-reformatted as JSON under `--output json/yaml` when that reporter is `StructuredReporter`-wrapped, but only when the `Observer` in use renders it: `status.Discard`, or an `Observer` built on a `discardReporter{}`-backed reporter, means the event reaches no stream at all. `Result.Warnings` ([workflow-conventions.md](workflow-conventions.md#what-a-result-contains)) stays the machine-readable source regardless |
 | Error | Core layer returns it, CLI layer presents it | `error` return value → `reporter.Errorf` | stderr | **Returned** by the core layer, **emitted** by the CLI layer, and terminates the process |
 | Diagnostic logging | CLI layer (`reporter.Debugf`) and core layer (`pkg/log` for structured diagnostics, `pkg/logging` for SDK wire-level only) | `reporter.Debugf`, `pkg/log`'s `slog.Logger`, and `pkg/logging`'s `logrus` loggers | stdout (`Debugf`) / stderr (`pkg/log`) / logger-specific (SDK adapters) | **Logged**, gated by `--debug`, never part of the command's output contract |
 | Machine-readable result | CLI layer | `output.Print(resource)` | stdout | **Rendered** from the workflow's `Result`/domain type, never from a `reporter` string |
 | Interactive input | CLI layer | `pkg/interactive`, `pkg/interactive/confirm` | stdin/stdout | Solicited rather than produced; `confirm.Prompt` is gated by `--yes`/`-y`, but `interactive.Get*` prompting depends on whether the caller checks `--interactive`/`-i` at all |
 
-The core layer participates in two rows: it returns the `error` value that
-Error starts from, and it may emit `pkg/log` records directly for
-Diagnostic logging, since those carry no presentation concerns. Every
-other category is constructed, formatted, and emitted entirely by the CLI
-layer, typically from the `Result` or domain type a workflow returned
+The core layer's participation is not limited to the Error and Diagnostic
+logging rows. It returns the `error` value that Error starts from, it may
+emit `pkg/log` records directly for Diagnostic logging, since those carry
+no presentation concerns, and it constructs the `ProgressEvent`/`Warning`
+value itself, including `Message`, when a workflow reports through
+`status.Observer` for Progress and Warning (see
+[progress-warning-contracts.md](progress-warning-contracts.md)). What the
+core layer never does, for any category, is decide how a value is rendered
+or written: turning `Message` into `reporter.Infof`/`Warnf` text, choosing
+stdout versus stderr, and emitting it are entirely the CLI layer's job, the
+same as building and emitting every other category from the `Result`/domain
+type a workflow returned
 (see [workflow-conventions.md#result-types](workflow-conventions.md#result-types)).
 
 ### Progress
@@ -112,6 +125,16 @@ above, which fires on every invocation regardless of `IsTerminal()`. See
 [Interactive And Non-Interactive Execution](#interactive-and-non-interactive-execution)
 below for how that split plays out across different call sites.
 
+`pkg/ocm/clusters.go`'s `reporter.Infof` call above runs from the core
+layer, calling a CLI-only package directly, a legacy violation of
+[ARCHITECTURE.md's boundary rules](ARCHITECTURE.md#boundary-rules) that new
+code must not repeat. A workflow that needs to report progress today
+reports it through `status.Observer` instead, which the CLI layer renders
+as `reporter.Infof` without the workflow ever touching `reporter`. See
+[progress-warning-contracts.md](progress-warning-contracts.md) for the full
+contract and `pkg/iamserviceaccount/create.go` for a workflow that does
+this.
+
 ### Final result (success message)
 
 A final message announces that the operation is done, usually built from
@@ -131,7 +154,7 @@ if !output.HasFlag() || r.Reporter.IsTerminal() {
 
 ```go
 // cmd/create/iamserviceaccount/cmd.go
-result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 if err != nil {
     return err
 }
@@ -174,10 +197,12 @@ return value for the caller to act on, so nothing in the language forces
 the caller to stop.
 
 The core layer must not call `reporter.Warnf`. If a workflow needs to
-surface a recoverable condition, it returns structured data on its
-`Result` instead. See
-[workflow-conventions.md's `Warning` struct](workflow-conventions.md#what-a-result-contains),
-and the CLI layer decides whether and how to render it as a warning.
+surface a non-blocking condition, it returns structured data on its
+`Result` ([workflow-conventions.md's `Warning` struct](workflow-conventions.md#what-a-result-contains))
+and must also report it in real time through `status.Observer`'s
+`Warn` method, which the CLI layer renders as `reporter.Warnf`. See
+[progress-warning-contracts.md](progress-warning-contracts.md) for why both
+are required together, not one or the other.
 
 ### Error
 
@@ -561,22 +586,34 @@ call sites behind every **(C)** entry.
 ## Worked Example: `iamserviceaccount create`
 
 `pkg/iamserviceaccount/create.go` and `cmd/create/iamserviceaccount/cmd.go`
-exercise every CLI-owned category except Progress, Warning, and
-Interactive input in one place, with a clean Request/Result boundary in
-between. Those three are absent because this command has no natural
-occasion for them today, not because they were skipped:
+exercise every CLI-owned category except Warning and Interactive input in
+one place, with a clean Request/Result boundary in between. Progress is
+exercised through `status.Observer` for every step the new contract covers,
+though a second, legacy Progress-category message also reaches the
+terminal outside that contract: `EnsureRole`'s own `Infof` call in
+`pkg/aws/policies.go`, reached through `rolebridge` before `Observer` is
+ever invoked (see the Progress and Machine-readable result bullets below).
+Warning and Interactive input are absent because this command has no
+natural occasion for them today, not because they were skipped:
 
 ```go
 // pkg/iamserviceaccount/create.go: core layer, returns data and errors only
 func (s *Service) CreateIAMServiceAccount(
     ctx context.Context,
     client CreateIAMServiceAccountClient,
+    observer status.Observer,
     req CreateIAMServiceAccountRequest,
 ) (*CreateIAMServiceAccountResult, error) {
     if err := req.Validate(); err != nil {
         return nil, &rosaerrors.ValidationError{Err: fmt.Errorf("invalid request: %w", err)}
     }
-    // ... EnsureRole / AttachRolePolicy / PutRolePolicy ...
+    // ... EnsureRole ...
+    observer.Progress(status.ProgressEvent{
+        Code:    ProgressRoleEnsured,
+        Message: fmt.Sprintf("Ensured IAM role '%s'", roleName),
+    })
+    // ... AttachRolePolicy / PutRolePolicy, each followed by its own
+    // observer.Progress call ...
     return &CreateIAMServiceAccountResult{
         RoleName:           roleName,
         RoleARN:            roleARN,
@@ -595,7 +632,18 @@ if len(userOptions.ServiceAccountNames) == 0 {
     }
 }
 // ...
-result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+// roleReporter is r.Reporter, or a discardReporter{} under --output
+// json/yaml, so neither rolebridge's EnsureRole call nor this observer
+// can print ahead of the JSON/YAML result below. AttachRolePolicy always
+// gets its own discard reporter instead (see client below), regardless of
+// output mode, since its message would otherwise duplicate the
+// observer.Progress event for the same step.
+client := attachPolicyQuietly{
+    CreateIAMServiceAccountClient: adapter,
+    awsClient:                     r.AWSClient,
+}
+observer := reporter.NewObserver(roleReporter) // Progress/Warning, rendered as reporter calls
+result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 if err != nil {
     return err // Error: core-layer failure, returned up to DefaultRunner
 }
@@ -609,9 +657,6 @@ if output.HasFlag() {
 
 r.Reporter.Infof("Created IAM role '%s' with ARN '%s' using OIDC '%s'", // Final result
     result.RoleName, result.RoleARN, oidcProviderARN)
-if result.InlinePolicyName != "" {
-    r.Reporter.Infof("Attached inline policy '%s' to role '%s'", result.InlinePolicyName, result.RoleName) // Final result
-}
 return nil
 ```
 
@@ -632,41 +677,60 @@ Reading this top to bottom against the taxonomy:
 - **Error** (core-layer failure): `service.CreateIAMServiceAccount`
   returns a plain wrapped error (`fmt.Errorf("failed to create role:
   %w", err)`) when `EnsureRole` fails. `cmd.go` returns it unchanged.
-- **Final result**: both `r.Reporter.Infof` calls run only when execution
-  reaches them, not unconditionally: `output.HasFlag()` returns before
-  either one when `--output json/yaml` is set. Even when it isn't, the
-  first call fires once, after `result` is populated, reading fields
-  directly off it; the second is itself conditional
-  (`if result.InlinePolicyName != ""`), so it fires only when an inline
-  policy was actually requested. `cmd.go` itself has no progress message
-  (the operation completes synchronously with no wait loop), but it isn't
-  the only `Infof` call in this command path: see the legacy
-  `EnsureRole`/`AttachRolePolicy` calls under Machine-readable result
-  below, which read as progress messages when `--output` is unset.
+- **Progress**: `observer.Progress(...)` fires once per step (role ensured,
+  each managed policy attached, inline policy attached), from the core
+  layer, without the workflow ever importing `reporter`. `cmd.go` renders
+  these as `reporter.Infof` through `reporter.NewObserver`, built from the
+  same `roleReporter` (`discardReporter{}` under `--output json/yaml`, as
+  described in Machine-readable result below) rather than `r.Reporter`
+  directly, so a progress event can't print ahead of a JSON/YAML result
+  either. See [progress-warning-contracts.md](progress-warning-contracts.md)
+  for the full contract this demonstrates.
+- **Final result**: the single `r.Reporter.Infof` call runs only when
+  execution reaches it, not unconditionally: `output.HasFlag()` returns
+  before it when `--output json/yaml` is set. Even when it isn't, it fires
+  once, after `result` is populated, reading fields directly off it,
+  distinct from the `observer.Progress` calls that fired earlier, during
+  the operation. `cmd.go` used to also announce the attached inline policy
+  here, but that duplicated the `ProgressInlinePolicyAttached` event
+  `observer.Progress` already renders for the same step, so that second
+  call was removed once `Observer` took over as this command's progress
+  channel. `cmd.go` itself has no wait-loop progress message of its own
+  (the operation completes synchronously with no wait loop), but `Infof`
+  calls exist elsewhere in this command path too: see the legacy
+  `EnsureRole` call under Machine-readable result below, which reads as a
+  progress message when `--output` is unset.
 - **Machine-readable result**: `cmd.go` checks `output.HasFlag()` right
   after `result` comes back and, when set, calls `output.Print(result)`
-  and returns, skipping the `reporter.Infof` calls entirely. No change to
+  and returns, skipping the `reporter.Infof` call entirely. No change to
   `CreateIAMServiceAccount` was needed: `CreateIAMServiceAccountResult`
   was already structured enough to marshal directly, once its fields
   carried `json`/`yaml` tags. This is the same `output.HasFlag()`/
   `output.Print(result)` shape `cmd/create/spotterminationqueue/cmd.go`
-  uses for its own `Result` type. Skipping the two `Infof` calls at the
-  bottom of `cmd.go` is not sufficient by itself: `EnsureRole` and
-  `AttachRolePolicy` (`pkg/aws/policies.go`) still take a `reporter.Logger`
-  parameter directly and call `Infof` unconditionally on success, reached
-  through `rolebridge` *before* the final `output.HasFlag()` branch that
-  picks `output.Print` versus the `reporter.Infof` calls below it. `cmd.go`
-  checks `output.HasFlag()` earlier too, to pick which reporter the
-  `rolebridge` adapter gets: a `discardReporter{}` instead of `r.Reporter`
-  whenever `output.HasFlag()` is true, so that legacy call path cannot
-  print plain text to stdout ahead of the JSON/YAML result either. Adopting
-  `--output json/yaml` on a command that still routes through a legacy
-  `reporter.Logger`-parameter client must account for this, not just the
-  command's own `Infof` calls.
-- **Warning**: none in this command. A recoverable condition would need to
-  come back as a `Warning` field on `CreateIAMServiceAccountResult` per
-  [workflow-conventions.md](workflow-conventions.md#what-a-result-contains),
-  not a `reporter.Warnf` call inside the workflow.
+  uses for its own `Result` type. Skipping the final `Infof` call is not
+  sufficient by itself: `EnsureRole` (`pkg/aws/policies.go`) still takes a
+  `reporter.Logger` parameter directly and calls `Infof` unconditionally on
+  success, reached through `rolebridge` *before* the final
+  `output.HasFlag()` branch that picks `output.Print` versus the
+  `reporter.Infof` call below it. `cmd.go` checks `output.HasFlag()`
+  earlier too, to pick which reporter the `rolebridge` adapter and
+  `reporter.NewObserver` share for `EnsureRole`: a `discardReporter{}`
+  instead of `r.Reporter` whenever `output.HasFlag()` is true, so neither
+  that legacy call path nor an `observer.Progress` call can print plain
+  text to stdout ahead of the JSON/YAML result. `AttachRolePolicy` gets its
+  own discard reporter unconditionally instead, in every output mode, since
+  its own `Infof` call would otherwise duplicate `observer.Progress`'s
+  `ProgressPolicyAttached` event for the same step regardless of
+  `--output`. Adopting `--output json/yaml` on a command that still routes
+  through a legacy `reporter.Logger`-parameter client must account for
+  this, not just the command's own `Infof` calls.
+- **Warning**: none in this command. `observer.Warn` exists on the
+  `Observer` parameter but is never called here, since this workflow has no
+  real non-blocking condition today. A real one would need to come back as
+  a `status.Warning` on `CreateIAMServiceAccountResult`, per
+  [progress-warning-contracts.md](progress-warning-contracts.md), reported
+  through `Observer` and appended to `Result` together, not one or the
+  other.
 - **Interactive input**: also none, though `BuildIamServiceAccountCreateCommandWithOptions`
   registers `--interactive`/`-i` via `interactive.AddModeFlag`/`AddFlag`.
   Not every value here is a required flag: `--role-name` is optional

@@ -28,12 +28,14 @@ import (
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	"github.com/spf13/cobra"
 
+	"github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/aws/rolebridge"
 	rosaerrors "github.com/openshift/rosa/pkg/errors"
 	"github.com/openshift/rosa/pkg/iamserviceaccount"
 	"github.com/openshift/rosa/pkg/log"
 	iamServiceAccountOpts "github.com/openshift/rosa/pkg/options/iamserviceaccount"
 	"github.com/openshift/rosa/pkg/output"
+	"github.com/openshift/rosa/pkg/reporter"
 	"github.com/openshift/rosa/pkg/rosa"
 )
 
@@ -186,8 +188,18 @@ func CreateIamServiceAccountRunner(
 			roleReporter = discardReporter{}
 		}
 		adapter := rolebridge.New(r.AWSClient, roleReporter)
+		// AttachRolePolicy's own reporter.Infof call (pkg/aws/policies.go)
+		// would otherwise duplicate the observer.Progress event below for
+		// the same step, so AttachRolePolicy alone gets a discard reporter
+		// here. EnsureRole keeps roleReporter unchanged via the embedded
+		// adapter: its trust-policy message has no Progress equivalent.
+		client := attachPolicyQuietly{
+			CreateIAMServiceAccountClient: adapter,
+			awsClient:                     r.AWSClient,
+		}
+		observer := reporter.NewObserver(roleReporter)
 		service := &iamserviceaccount.Service{}
-		result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+		result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 		if err != nil {
 			return err
 		}
@@ -201,12 +213,27 @@ func CreateIamServiceAccountRunner(
 
 		r.Reporter.Infof("Created IAM role '%s' with ARN '%s' using OIDC '%s'",
 			result.RoleName, result.RoleARN, oidcProviderARN)
-		if result.InlinePolicyName != "" {
-			r.Reporter.Infof("Attached inline policy '%s' to role '%s'", result.InlinePolicyName, result.RoleName)
-		}
 
 		return nil
 	}
+}
+
+// attachPolicyQuietly overrides AttachRolePolicy to call aws.Client directly
+// with a discard reporter, instead of the embedded
+// CreateIAMServiceAccountClient's own reporter, so
+// pkg/aws/policies.go's "Attached policy..." message doesn't duplicate the
+// observer.Progress event create.go already emits for the same step.
+// EnsureRole and PutRolePolicy are unaffected, served by the embedded client.
+// It calls awsClient directly rather than wrapping it in a second
+// rolebridge.Client, since rolebridge would only ever be used for this one
+// method here.
+type attachPolicyQuietly struct {
+	iamserviceaccount.CreateIAMServiceAccountClient
+	awsClient aws.Client
+}
+
+func (a attachPolicyQuietly) AttachRolePolicy(_ context.Context, roleName, policyARN string) error {
+	return a.awsClient.AttachRolePolicy(discardReporter{}, roleName, policyARN)
 }
 
 // discardReporter is a reporter.Logger that silences every call. It is
