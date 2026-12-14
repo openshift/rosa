@@ -28,3 +28,15 @@ ignored_vulnerabilities:
   - id: GO-2026-7052
     module: stdlib
     reason: "Reported by both scans; the source scan additionally matches symbols the advisory lists for net/http/httputil (DumpRequest, DumpResponse) and the bundled net/http/internal/http2. The underlying defect is trailer deduplication in ReverseProxy, which ROSA does not run. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
+  - id: GO-2026-6091
+    module: stdlib
+    reason: "Fixed in Go 1.26.6, but registry.access.redhat.com/ubi9/go-toolset does not yet have a 1.26.6 image available. Remove once the toolchain image is bumped."
+  - id: GO-2026-6218
+    module: stdlib
+    reason: "Fixed in Go 1.26.6, but registry.access.redhat.com/ubi9/go-toolset does not yet have a 1.26.6 image available. Remove once the toolchain image is bumped."
+  - id: GO-2026-6170
+    module: github.com/lib/pq
+    reason: "No fix available (fixed version: N/A)."
+  - id: GO-2026-6172
+    module: github.com/lib/pq
+    reason: "No fix available (fixed version: N/A)."
