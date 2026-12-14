@@ -196,6 +196,7 @@ around them.
 | Request/Result types (workflow boundary contract) | `pkg/` | `machinepool.CreateMachinePoolRequest`, `CreateMachinePoolResult` |
 | Domain types and validation | `pkg/` | `machinepool.MachinePool`, `ValidateLabels` |
 | Shared error types (CLI/core boundary) | `pkg/` | `errors.ValidationError` |
+| Shared progress/warning event types (CLI/core boundary) | `pkg/` | `status.Observer`, `status.ProgressEvent`, `status.Warning` |
 | Constants (tag keys, property keys, env var names) | `pkg/` | `aws/tags`, `properties`, `constants` |
 | AWS SDK operations | `internal/core/` | `aws.Client.CreateRole(...)` |
 | OCM API operations | `internal/core/` | `ocm.Client.CreateCluster(...)` |

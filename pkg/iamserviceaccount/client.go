@@ -19,6 +19,8 @@ package iamserviceaccount
 
 import (
 	"context"
+
+	"github.com/openshift/rosa/pkg/status"
 )
 
 // CreateIAMServiceAccountClient defines the IAM operations needed by the
@@ -51,6 +53,6 @@ type CreateIAMServiceAccountClient interface {
 // IAM roles bound to Kubernetes service accounts. The CLI layer calls
 // these methods after constructing a resolved Request.
 type IAMServiceAccountService interface {
-	CreateIAMServiceAccount(ctx context.Context, client CreateIAMServiceAccountClient,
+	CreateIAMServiceAccount(ctx context.Context, client CreateIAMServiceAccountClient, observer status.Observer,
 		req CreateIAMServiceAccountRequest) (*CreateIAMServiceAccountResult, error)
 }

@@ -29,6 +29,15 @@ import (
 	rosaerrors "github.com/openshift/rosa/pkg/errors"
 	"github.com/openshift/rosa/pkg/fedramp"
 	"github.com/openshift/rosa/pkg/log"
+	"github.com/openshift/rosa/pkg/status"
+)
+
+// Progress codes emitted by CreateIAMServiceAccount via status.Observer. See
+// guidelines/progress-warning-contracts.md for the Code naming convention.
+const (
+	ProgressRoleEnsured          status.Code = "iamserviceaccount.role-ensured"
+	ProgressPolicyAttached       status.Code = "iamserviceaccount.policy-attached"
+	ProgressInlinePolicyAttached status.Code = "iamserviceaccount.inline-policy-attached"
 )
 
 // CreateIAMServiceAccountRequest contains the resolved inputs for creating
@@ -222,6 +231,7 @@ type Service struct{}
 func (s *Service) CreateIAMServiceAccount(
 	ctx context.Context,
 	client CreateIAMServiceAccountClient,
+	observer status.Observer,
 	req CreateIAMServiceAccountRequest,
 ) (*CreateIAMServiceAccountResult, error) {
 	logger := log.FromContext(ctx)
@@ -286,6 +296,10 @@ func (s *Service) CreateIAMServiceAccount(
 		roleARN = GetRoleARN(req.AccountID, roleName, path, req.Partition)
 	}
 	logger.InfoContext(ctx, "ensured IAM role", "role", roleName, "roleArn", roleARN)
+	observer.Progress(status.ProgressEvent{
+		Code:    ProgressRoleEnsured,
+		Message: fmt.Sprintf("Ensured IAM role '%s'", roleName),
+	})
 
 	// Attach managed policies
 	for _, policyARN := range req.PolicyARNs {
@@ -293,6 +307,10 @@ func (s *Service) CreateIAMServiceAccount(
 			return nil, fmt.Errorf("failed to attach policy '%s' to role '%s': %w", policyARN, roleName, err)
 		}
 		logger.InfoContext(ctx, "attached managed policy", "role", roleName, "policyArn", policyARN)
+		observer.Progress(status.ProgressEvent{
+			Code:    ProgressPolicyAttached,
+			Message: fmt.Sprintf("Attached policy '%s' to role '%s' (%s)", policyARN, roleName, roleARN),
+		})
 	}
 
 	// Attach inline policy if provided
@@ -303,6 +321,10 @@ func (s *Service) CreateIAMServiceAccount(
 			return nil, fmt.Errorf("failed to attach inline policy to role '%s': %w", roleName, err)
 		}
 		logger.InfoContext(ctx, "attached inline policy", "role", roleName, "policyName", inlinePolicyName)
+		observer.Progress(status.ProgressEvent{
+			Code:    ProgressInlinePolicyAttached,
+			Message: fmt.Sprintf("Attached inline policy '%s' to role '%s'", inlinePolicyName, roleName),
+		})
 	}
 
 	return &CreateIAMServiceAccountResult{

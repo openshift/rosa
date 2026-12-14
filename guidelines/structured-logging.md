@@ -239,14 +239,28 @@ logger before calling the workflow (`command` is already on it, attached by
 ```go
 ctx = log.WithLogger(ctx, log.FromContext(ctx).With("cluster", cluster.Name()))
 
-adapter := rolebridge.New(r.AWSClient, r.Reporter)
+adapter := rolebridge.New(r.AWSClient, roleReporter)
+client := attachPolicyQuietly{
+    CreateIAMServiceAccountClient: adapter,
+    awsClient:                     r.AWSClient,
+}
+observer := reporter.NewObserver(roleReporter)
 service := &iamserviceaccount.Service{}
-result, err := service.CreateIAMServiceAccount(ctx, adapter, req)
+result, err := service.CreateIAMServiceAccount(ctx, client, observer, req)
 ```
 
 The existing `r.Reporter.Infof(...)` calls immediately after this are
-untouched. The person running the command sees exactly the same output as
-before. On a normal run, `NewRuntime` builds the structured logger around
+untouched by structured logging itself: adding `pkg/log` calls to this
+workflow changes nothing about what the person running the command sees.
+Separately, `observer` (see
+[progress-warning-contracts.md](progress-warning-contracts.md)) does add new
+text-mode output of its own: `reporter.NewObserver(roleReporter)` renders
+each `observer.Progress(...)` call (e.g. "Ensured IAM role 'x'") as
+`Infof` on `stdout` in the default, non-`--debug` case too, and that output
+is unrelated to the structured log records below. `roleReporter` is
+`discardReporter{}` under `--output json/yaml`, so this new progress text
+is suppressed there the same way the legacy `EnsureRole` call already was.
+On a normal run, `NewRuntime` builds the structured logger around
 `io.Discard`, so none of the `DebugContext`/`InfoContext` calls below write
 anywhere. With `--debug`, the structured logger writes to `stderr`, while
 `reporter.Debugf` (`pkg/reporter/reporter.go`) delegates to `Infof` and
