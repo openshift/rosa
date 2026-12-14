@@ -28,6 +28,12 @@ const upgradeAvailableOutput = `VERSION  NOTES
 4.12.25  
 `
 
+// Expected output for a hosted control plane cluster listed without '--machinepool'.
+const controlPlaneNoUpgradeOutput = "There are no available upgrades for cluster 'cluster1'"
+const controlPlaneUpgradeAvailableOutput = `VERSION  NOTES
+5.0.4    recommended
+`
+
 var _ = Describe("List upgrade", func() {
 	Context("Format scheduled upgrade", func() {
 		It("Node pool upgrade is scheduled", func() {
@@ -94,6 +100,37 @@ var _ = Describe("List upgrade", func() {
 		})
 
 		var classicCluster = test.FormatClusterList([]*cmv1.Cluster{mockClassicCluster})
+
+		// Hosted control plane cluster whose version advertises no upgrade destination.
+		mockHcpClusterNoControlPlaneUpgrades := test.MockCluster(func(c *cmv1.ClusterBuilder) {
+			c.AWS(cmv1.NewAWS().SubnetIDs("subnet-0b761d44d3d9a4663", "subnet-0f87f640e56934cbc"))
+			c.Region(cmv1.NewCloudRegion().ID("us-east-1"))
+			c.State(cmv1.ClusterStateReady)
+			c.Hypershift(cmv1.NewHypershift().Enabled(true))
+			c.Version(cmv1.NewVersion().RawID("5.0.3").ChannelGroup("stable").
+				ID("5.0.3").Enabled(true))
+		})
+
+		var hcpClusterNoControlPlaneUpgrades = test.FormatClusterList(
+			[]*cmv1.Cluster{mockHcpClusterNoControlPlaneUpgrades})
+
+		// The same cluster, now advertising a single upgrade destination.
+		mockHcpClusterOneControlPlaneUpgrade := test.MockCluster(func(c *cmv1.ClusterBuilder) {
+			c.AWS(cmv1.NewAWS().SubnetIDs("subnet-0b761d44d3d9a4663", "subnet-0f87f640e56934cbc"))
+			c.Region(cmv1.NewCloudRegion().ID("us-east-1"))
+			c.State(cmv1.ClusterStateReady)
+			c.Hypershift(cmv1.NewHypershift().Enabled(true))
+			c.Version(cmv1.NewVersion().RawID("5.0.3").ChannelGroup("stable").
+				ID("5.0.3").Enabled(true).AvailableUpgrades("5.0.4"))
+		})
+
+		var hcpClusterOneControlPlaneUpgrade = test.FormatClusterList(
+			[]*cmv1.Cluster{mockHcpClusterOneControlPlaneUpgrade})
+
+		emptyControlPlaneUpgradePolicies := test.FormatList(
+			make([]*cmv1.ControlPlaneUpgradePolicy, 0),
+			cmv1.MarshalControlPlaneUpgradePolicyList,
+			"ControlPlaneUpgradePolicyList")
 
 		versionNoUpgrades := cmv1.NewVersion().ID("openshift-v4.12.24").RawID("4.12.24").ReleaseImage("1").
 			HREF("/api/clusters_mgmt/v1/versions/openshift-v4.12.24").Enabled(true).ChannelGroup("stable").
@@ -168,6 +205,36 @@ var _ = Describe("List upgrade", func() {
 			stdout, _, err := test.RunWithOutputCapture(runWithRuntime, testRuntime.RosaRuntime, Cmd)
 			Expect(stdout).To(Equal(ongoingUpgradeOutput))
 			Expect(err).To(BeNil())
+		})
+
+		It("Hosted control plane is ready and no control plane upgrade is available", func() {
+			args.nodePool = ""
+			testRuntime.ApiServer.AppendHandlers(
+				RespondWithJSON(http.StatusOK, hcpClusterNoControlPlaneUpgrades))
+			stdout, _, err := test.RunWithOutputCapture(runWithRuntime, testRuntime.RosaRuntime, Cmd)
+			Expect(err).To(BeNil())
+			Expect(stdout).To(ContainSubstring(controlPlaneNoUpgradeOutput))
+			// Nothing is tabulated, so there is neither a row nor a recommendation.
+			Expect(stdout).ToNot(ContainSubstring("VERSION"))
+			Expect(stdout).ToNot(ContainSubstring("recommended"))
+			Expect(testRuntime.ApiServer.ReceivedRequests()).To(HaveLen(1),
+				"the empty result must return before the control plane upgrade policies are read")
+		})
+
+		It("Hosted control plane is ready and one control plane upgrade is available", func() {
+			args.nodePool = ""
+			testRuntime.ApiServer.AppendHandlers(
+				RespondWithJSON(http.StatusOK, hcpClusterOneControlPlaneUpgrade))
+			// No control plane upgrade is scheduled for this cluster.
+			testRuntime.ApiServer.AppendHandlers(
+				RespondWithJSON(http.StatusOK, emptyControlPlaneUpgradePolicies))
+			stdout, _, err := test.RunWithOutputCapture(runWithRuntime, testRuntime.RosaRuntime, Cmd)
+			Expect(err).To(BeNil())
+			// 5.0.4 is the only advertised destination, so the table holds exactly
+			// that one row and marks it as the recommendation.
+			Expect(stdout).To(Equal(controlPlaneUpgradeAvailableOutput))
+			Expect(testRuntime.ApiServer.ReceivedRequests()).To(HaveLen(2),
+				"the control plane upgrade policies must be read to annotate the row")
 		})
 	})
 })

@@ -322,3 +322,209 @@ var _ = Describe("Upgrade scheduling retry helpers", func() {
 		Expect(errors.Is(err, context.DeadlineExceeded)).To(BeTrue())
 	})
 })
+
+var _ = Describe("Advertised upgrade target expectations", func() {
+	Describe("ExpectedRecommendedUpgrades", func() {
+		It("requires the newest patch of the current minor when only z-streams are advertised", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades("5.0.3", []string{"5.0.4"})
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("5.0.4"))
+			Expect(allowedRecommended).To(Equal([]string{"5.0.4"}))
+		})
+
+		It("requires the newest target when only next-minor targets are advertised", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.20.0", "4.20.3"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.20.3"))
+			Expect(allowedRecommended).To(Equal([]string{"4.20.3"}))
+		})
+
+		It("also allows the newest target of the current minor", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.19.14", "4.19.17", "4.20.0", "4.20.3"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.20.3"))
+			Expect(allowedRecommended).To(Equal([]string{"4.20.3", "4.19.17"}))
+		})
+
+		It("does not trust the advertised order", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.20.3", "4.19.17", "4.20.0", "4.19.14"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.20.3"))
+			Expect(allowedRecommended).To(Equal([]string{"4.20.3", "4.19.17"}))
+		})
+
+		It("does not allow a target of the current minor that is older than the cluster", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.19.10", "4.20.3"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.20.3"))
+			Expect(allowedRecommended).To(Equal([]string{"4.20.3"}))
+		})
+
+		It("keeps a pre-release older than its released version", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.19.14", "4.19.14-rc.1"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.19.14"))
+			Expect(allowedRecommended).To(Equal([]string{"4.19.14"}))
+		})
+
+		It("allows the newest stable target of the current minor, not a newer pre-release", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"4.19.12",
+				[]string{"4.19.14", "4.19.15-rc.1", "4.20.3"},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("4.20.3"))
+			Expect(allowedRecommended).To(Equal([]string{"4.20.3", "4.19.14"}))
+		})
+
+		It("ignores blank entries and surrounding spaces", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				" 5.0.3 ",
+				[]string{"", "5.0.4", "  "},
+			)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(Equal("5.0.4"))
+			Expect(allowedRecommended).To(Equal([]string{"5.0.4"}))
+		})
+
+		It("expects nothing when no target is advertised", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades("5.0.3", nil)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(requiredRecommended).To(BeEmpty())
+			Expect(allowedRecommended).To(Equal([]string{}))
+		})
+
+		It("fails when the cluster version cannot be parsed", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades("latest", []string{"5.0.4"})
+
+			Expect(err).To(MatchError(ContainSubstring(`failed to parse cluster version "latest"`)))
+			Expect(requiredRecommended).To(BeEmpty())
+			Expect(allowedRecommended).To(BeNil())
+		})
+
+		It("fails when an advertised target cannot be parsed", func() {
+			requiredRecommended, allowedRecommended, err := ExpectedRecommendedUpgrades(
+				"5.0.3",
+				[]string{"not-a-version"},
+			)
+
+			Expect(err).To(MatchError(ContainSubstring(`failed to parse upgrade version "not-a-version"`)))
+			Expect(requiredRecommended).To(BeEmpty())
+			Expect(allowedRecommended).To(BeNil())
+		})
+	})
+
+	Describe("UpgradeVersionList", func() {
+		listedUpgrades := func() UpgradeVersionList {
+			return UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "5.0.4", Notes: "recommended - scheduled for 2026-12-08 20:17 UTC"},
+					{Version: "5.0.3", Notes: ""},
+					{Version: "", Notes: ""},
+				},
+			}
+		}
+
+		It("returns the listed versions and drops blank rows", func() {
+			Expect(listedUpgrades().Versions()).To(Equal([]string{"5.0.4", "5.0.3"}))
+		})
+
+		It("returns an empty version list when nothing was listed", func() {
+			Expect(UpgradeVersionList{}.Versions()).To(Equal([]string{}))
+		})
+
+		It("detects the recommended marker next to scheduling information", func() {
+			Expect(listedUpgrades().IsRecommended("5.0.4")).To(BeTrue())
+		})
+
+		It("does not report a listed version without the marker as recommended", func() {
+			Expect(listedUpgrades().IsRecommended("5.0.3")).To(BeFalse())
+		})
+
+		It("does not report an unlisted version as recommended", func() {
+			Expect(listedUpgrades().IsRecommended("5.0.5")).To(BeFalse())
+		})
+
+		It("matches the marker regardless of case", func() {
+			recommendedList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "5.0.4", Notes: "Recommended"}},
+			}
+
+			Expect(recommendedList.IsRecommended("5.0.4")).To(BeTrue())
+		})
+
+		It("returns only the recommended versions", func() {
+			Expect(listedUpgrades().RecommendedVersions()).To(Equal([]string{"5.0.4"}))
+		})
+
+		It("returns an empty recommended list when no version carries the marker", func() {
+			Expect(UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "5.0.4", Notes: ""}},
+			}.RecommendedVersions()).To(Equal([]string{}))
+		})
+	})
+
+	Describe("DescribedUpgradeVersions", func() {
+		It("returns the version of every described upgrade policy", func() {
+			describeOutput := `
+ID:                                upgrade-policy-1
+Cluster ID:                        test-cluster-id
+Schedule Type:                     manual
+Next Run:                          2026-12-08 20:17 UTC
+Upgrade State:                     scheduled
+State Message:                     Upgrade scheduled
+
+Version:                           5.0.4
+
+ID:                                upgrade-policy-2
+Cluster ID:                        test-cluster-id
+Upgrade State:                     scheduled
+
+Version:                           5.0.5
+`
+
+			Expect(DescribedUpgradeVersions(describeOutput)).To(Equal([]string{"5.0.4", "5.0.5"}))
+		})
+
+		It("returns nothing when no described policy has a version yet", func() {
+			describeOutput := `
+ID:                                upgrade-policy-1
+Cluster ID:                        test-cluster-id
+Schedule Type:                     automatic
+Upgrade State:                     pending
+State Message:                     Upgrade policy defined, pending scheduling
+`
+
+			Expect(DescribedUpgradeVersions(describeOutput)).To(Equal([]string{}))
+		})
+
+		It("returns nothing when no upgrade is scheduled", func() {
+			Expect(DescribedUpgradeVersions("INFO: No scheduled upgrades for cluster 'test-cluster-id'")).
+				To(Equal([]string{}))
+		})
+	})
+})
