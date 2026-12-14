@@ -102,6 +102,26 @@ var _ = Describe("ShouldRunCheck", func() {
 		})
 	})
 
+	When("command is the cluster credential plugin, rosa create token", func() {
+		It("should return false", func() {
+			create := &cobra.Command{Use: "create"}
+			token := &cobra.Command{Use: "token"}
+			create.AddCommand(token)
+			output.SetOutput("")
+			Expect(ShouldRunCheck(token)).To(Equal(false))
+		})
+	})
+
+	When("command is the top-level rosa token", func() {
+		It("should return true", func() {
+			root := &cobra.Command{Use: "rosa"}
+			token := &cobra.Command{Use: "token"}
+			root.AddCommand(token)
+			output.SetOutput("")
+			Expect(ShouldRunCheck(token)).To(Equal(true))
+		})
+	})
+
 	When("command contains 'output' flag", func() {
 		It("should return false", func() {
 			cmd := &cobra.Command{}

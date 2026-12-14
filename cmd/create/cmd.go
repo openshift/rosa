@@ -30,6 +30,7 @@ import (
 	"github.com/openshift/rosa/cmd/create/iamserviceaccount"
 	"github.com/openshift/rosa/cmd/create/idp"
 	"github.com/openshift/rosa/cmd/create/imagemirror"
+	"github.com/openshift/rosa/cmd/create/kubeconfig"
 	"github.com/openshift/rosa/cmd/create/kubeletconfig"
 	"github.com/openshift/rosa/cmd/create/logforwarder"
 	"github.com/openshift/rosa/cmd/create/machinepool"
@@ -40,6 +41,7 @@ import (
 	"github.com/openshift/rosa/cmd/create/operatorroles"
 	"github.com/openshift/rosa/cmd/create/service"
 	"github.com/openshift/rosa/cmd/create/spotterminationqueue"
+	"github.com/openshift/rosa/cmd/create/token"
 	"github.com/openshift/rosa/cmd/create/tuningconfigs"
 	"github.com/openshift/rosa/cmd/create/userrole"
 	"github.com/openshift/rosa/pkg/arguments"
@@ -60,6 +62,7 @@ func init() {
 	Cmd.AddCommand(cluster.Cmd)
 	Cmd.AddCommand(iamserviceaccount.Cmd)
 	Cmd.AddCommand(idp.Cmd)
+	Cmd.AddCommand(kubeconfig.Cmd)
 	machinepool := machinepool.NewCreateMachinePoolCommand()
 	Cmd.AddCommand(machinepool)
 	Cmd.AddCommand(oidcconfig.Cmd)
@@ -68,6 +71,7 @@ func init() {
 	Cmd.AddCommand(userrole.Cmd)
 	Cmd.AddCommand(ocmrole.Cmd)
 	Cmd.AddCommand(service.Cmd)
+	Cmd.AddCommand(token.Cmd)
 	Cmd.AddCommand(tuningconfigs.Cmd)
 	Cmd.AddCommand(dnsdomains.Cmd)
 	autoscalerCommand := autoscaler.NewCreateAutoscalerCommand()
