@@ -5,7 +5,9 @@ package rosacli
 
 import (
 	"bytes"
+	"fmt"
 
+	"github.com/openshift/rosa/tests/utils/config"
 	"github.com/openshift/rosa/tests/utils/helper"
 	. "github.com/openshift/rosa/tests/utils/log"
 )
@@ -82,11 +84,18 @@ func (idps IDPList) Idp(idpName string) (idp IDP) {
 }
 
 // Create idp
+// Classic clusters reject an IDP mutation with a CLUSTERS-MGMT-409 while a previous
+// IDP update is still being applied, so the command is retried until that update has
+// settled.
 func (is *idpService) CreateIDP(clusterID string, name string, flags ...string) (output bytes.Buffer, err error) {
-	output, err = is.client.Runner.
-		Cmd("create", "idp").
-		CmdFlags(append(flags, "-c", clusterID, "--name", name)...).
-		Run()
+	output, err = config.RetryOnIDPConflict(
+		fmt.Sprintf("rosa create idp '%s' on cluster '%s'", name, clusterID),
+		func() (bytes.Buffer, error) {
+			return is.client.Runner.
+				Cmd("create", "idp").
+				CmdFlags(append(flags, "-c", clusterID, "--name", name)...).
+				Run()
+		})
 	if err == nil {
 		is.idps[clusterID] = append(is.idps[clusterID], name)
 	}
@@ -94,11 +103,16 @@ func (is *idpService) CreateIDP(clusterID string, name string, flags ...string) 
 }
 
 // Delete idp
+// Retried on the IDP lease conflict for the same reason as CreateIDP.
 func (is *idpService) DeleteIDP(clusterID string, idpName string) (output bytes.Buffer, err error) {
-	output, err = is.client.Runner.
-		Cmd("delete", "idp", idpName).
-		CmdFlags("-c", clusterID, "-y").
-		Run()
+	output, err = config.RetryOnIDPConflict(
+		fmt.Sprintf("rosa delete idp '%s' on cluster '%s'", idpName, clusterID),
+		func() (bytes.Buffer, error) {
+			return is.client.Runner.
+				Cmd("delete", "idp", idpName).
+				CmdFlags("-c", clusterID, "-y").
+				Run()
+		})
 	if err == nil {
 		is.idps[clusterID] = helper.RemoveFromStringSlice(is.idps[clusterID], idpName)
 	}
