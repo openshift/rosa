@@ -18,6 +18,7 @@ package userrole
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
@@ -226,24 +227,31 @@ func run(cmd *cobra.Command, _ []string) {
 			r.Reporter.Errorf("There was an error generating the policy files: %s", err)
 			os.Exit(1)
 		}
-		if r.Reporter.IsTerminal() {
-			r.Reporter.Infof("All policy files saved to the current directory")
-			r.Reporter.Infof("Run the following commands to create the account roles and policies:\n")
-		}
-		commands := buildCommands(
+		printManualModeCommands(r.Reporter, os.Stdout, buildCommands(
 			prefix,
 			path,
 			currentAccount.Username(),
 			r.Creator,
 			env,
 			permissionsBoundary,
-		)
-		fmt.Println(commands)
+		))
 
 	default:
 		r.Reporter.Errorf("Invalid mode. Allowed values are %s", interactive.Modes)
 		os.Exit(1)
 	}
+}
+
+// printManualModeCommands writes the generated manual-mode commands to writer.
+// On a terminal it first reports that the policy files were saved and
+// introduces the commands, so piped or redirected output contains just the
+// commands.
+func printManualModeCommands(reporter reporter.Logger, writer io.Writer, commands string) {
+	if reporter.IsTerminal() {
+		reporter.Infof("All policy files saved to the current directory")
+		reporter.Infof("Run the following commands to create the user role:\n")
+	}
+	_, _ = fmt.Fprintln(writer, commands)
 }
 
 func buildCommands(prefix string, path string, userName string,
