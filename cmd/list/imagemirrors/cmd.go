@@ -52,7 +52,7 @@ func NewListImageMirrorsCommand() *cobra.Command {
 		Aliases: aliases,
 		Example: example,
 		Args:    cobra.NoArgs,
-		Run:     rosa.DefaultRunner(rosa.RuntimeWithOCM(), ListImageMirrorsRunner(options)),
+		Run:     dispatch(options),
 	}
 
 	output.AddFlag(cmd)

@@ -193,7 +193,7 @@ var _ = Describe("Create image mirror", func() {
 
 			It("Has expected flags", func() {
 				cmd := NewCreateImageMirrorCommand()
-				flags := []string{"cluster", "type", "source", "mirrors", "profile", "region"}
+				flags := []string{"cluster", "id", "type", "source", "mirrors", "profile", "region"}
 				for _, flagName := range flags {
 					flag := cmd.Flag(flagName)
 					Expect(flag).ToNot(BeNil(), "Flag %s should exist", flagName)

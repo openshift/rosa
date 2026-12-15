@@ -56,7 +56,7 @@ func NewDeleteImageMirrorCommand() *cobra.Command {
 		Aliases: aliases,
 		Example: example,
 		Args:    cobra.MaximumNArgs(1),
-		Run:     rosa.DefaultRunner(rosa.RuntimeWithOCM(), DeleteImageMirrorRunner(options)),
+		Run:     dispatch(options),
 	}
 
 	flags := cmd.Flags()

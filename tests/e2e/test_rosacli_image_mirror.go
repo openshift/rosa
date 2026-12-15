@@ -41,17 +41,19 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 		imageMirrorService = rosaClient.ImageMirror
 		clusterService = rosaClient.Cluster
 
-		By("Skip testing if the cluster is not a Hosted-cp cluster")
-		usHostedCPCluster, err := clusterService.IsHostedCPCluster(clusterID)
-		Expect(err).ToNot(HaveOccurred())
-		if !usHostedCPCluster {
-			SkipNotSTS()
+		if !isSeaplaneMode() {
+			By("Skip testing if the cluster is not a Hosted-cp cluster")
+			usHostedCPCluster, err := clusterService.IsHostedCPCluster(clusterID)
+			Expect(err).ToNot(HaveOccurred())
+			if !usHostedCPCluster {
+				SkipNotSTS()
+			}
 		}
 	})
 
 	Context("Image Mirror Management", func() {
 		It("can create, list, edit, and delete image mirror on cluster - [id:84761]",
-			labels.High, labels.Runtime.Day2,
+			labels.High, labels.Runtime.Day2, labels.Seaplane.Validated,
 			func() {
 				By("Create a single mirror for the cluster")
 				var (
@@ -145,7 +147,11 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 					"--type", tType,
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).To(ContainSubstring("There is no cluster with identifier or name"))
+				if isSeaplaneMode() {
+					Expect(output.String()).To(ContainSubstring("not found"))
+				} else {
+					Expect(output.String()).To(ContainSubstring("There is no cluster with identifier or name"))
+				}
 
 				output, err = imageMirrorService.CreateImageMirror(
 					"-c", clusterID,
@@ -154,7 +160,7 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 					"--type", tType,
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).To(ContainSubstring("already exists for cluster"))
+				Expect(output.String()).To(ContainSubstring("already exists for"))
 
 				output, err = imageMirrorService.CreateImageMirror(
 					"-c", clusterID,
@@ -166,8 +172,8 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 				Expect(output.String()).To(ContainSubstring("type must be 'digest' if specified"))
 
 				By("Edit the single mirror to multiple mirrors")
-				updatedMirrorVal1 := "11/22"
-				updatedMirrorVal2 := "rosa/cli"
+				updatedMirrorVal1 := "mirror.example.com/11/22"
+				updatedMirrorVal2 := "backup.example.com/rosa/cli"
 				output, err = imageMirrorService.EditImageMirror(
 					"-c", clusterID,
 					"--id", imageMirrorID,
@@ -179,7 +185,7 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 				Expect(output.String()).To(ContainSubstring("Updated mirrors"))
 
 				By("Edit the multiple mirror to single mirror")
-				updatedMirrorVal := "rosa/cli/singemirror"
+				updatedMirrorVal := "mirror.example.com/rosa/cli/singlemirror"
 				err = wait.PollUntilContextTimeout(
 					context.Background(),
 					3*time.Second, 60*time.Second,
@@ -233,7 +239,7 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 					"--mirrors", tMirror,
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).To(ContainSubstring("Image mirror ID is required"))
+				Expect(output.String()).To(ContainSubstring("mirror ID is required"))
 
 				output, err = imageMirrorService.EditImageMirror(
 					"-c", clusterID,
@@ -249,7 +255,11 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 					"--mirrors", tMirror,
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).To(ContainSubstring("There is no cluster with identifier or name"))
+				if isSeaplaneMode() {
+					Expect(output.String()).To(ContainSubstring("not found"))
+				} else {
+					Expect(output.String()).To(ContainSubstring("There is no cluster with identifier or name"))
+				}
 
 				By("Validation for deleting image mirror")
 				output, err = imageMirrorService.DeleteImageMirror(
@@ -264,7 +274,7 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 					"-y",
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).To(ContainSubstring("Image mirror ID is required"))
+				Expect(output.String()).To(ContainSubstring("mirror ID is required"))
 
 				output, err = imageMirrorService.DeleteImageMirror(
 					"-c", clusterID,
@@ -280,7 +290,11 @@ var _ = Describe("Image Mirror", labels.Feature.ImageMirror, func() {
 					"-y",
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).To(ContainSubstring("There is no cluster with identifier or name"))
+				if isSeaplaneMode() {
+					Expect(output.String()).To(ContainSubstring("not found"))
+				} else {
+					Expect(output.String()).To(ContainSubstring("There is no cluster with identifier or name"))
+				}
 
 				By("Delete the mirrors")
 				Eventually(

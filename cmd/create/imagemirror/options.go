@@ -21,6 +21,7 @@ import (
 )
 
 type CreateImageMirrorUserOptions struct {
+	Id      string
 	Type    string
 	Source  string
 	Mirrors []string
@@ -33,6 +34,7 @@ type CreateImageMirrorOptions struct {
 
 func NewCreateImageMirrorUserOptions() *CreateImageMirrorUserOptions {
 	return &CreateImageMirrorUserOptions{
+		Id:      "",
 		Type:    "digest",
 		Source:  "",
 		Mirrors: []string{},
