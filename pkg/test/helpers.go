@@ -410,27 +410,59 @@ type stdOutReader struct {
 	w           *os.File
 	r           *os.File
 	stdOutState *os.File
+	recording   bool
 }
 
-// Record pipes Stdout to a reader for returning all Stdout output with Read and saves the state of
-// stdout to later return to normal. These two functions should be called in series
+// Record pipes Stdout to a reader so that Read can return everything written to it, and saves the
+// state of stdout to later return to normal. It must be called from inside a Ginkgo setup or
+// subject node, because it registers a cleanup.
+//
+// Calling Read is optional: the cleanup Record registers restores os.Stdout at the end of the spec,
+// so a spec that never reads cannot leave the whole test binary writing to the pipe. Without that,
+// the pipe's reader is eventually garbage collected and closed, and the next write to os.Stdout,
+// such as the "coverage: X%" line Go prints after the suite, fails with EPIPE and the package exits
+// non-zero even though every spec passed (see golang/go#59938).
 func (s *stdOutReader) Record() error {
-	var err error
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+
+	// Release a previous capture that was never read, so stdOutState always holds the real
+	// stdout rather than the write end of an abandoned pipe.
+	s.stopRecording()
+
 	s.stdOutState = os.Stdout
-	s.r, s.w, err = os.Pipe()
-	os.Stdout = s.w
-	return err
+	s.r, s.w = r, w
+	os.Stdout = w
+	s.recording = true
+	DeferCleanup(s.stopRecording)
+	return nil
+}
+
+// stopRecording restores os.Stdout and releases the pipe created by Record. It owns the end of a
+// capture, and is a no-op once the capture has ended, so it is safe to call repeatedly.
+func (s *stdOutReader) stopRecording() {
+	if !s.recording {
+		return
+	}
+	s.recording = false
+	os.Stdout = s.stdOutState
+	// Errors are irrelevant here: this only releases a capture the spec has finished with.
+	_ = s.w.Close()
+	_ = s.r.Close()
 }
 
 // Read reads the output using the information gathered from Record, then returns Stdout to printing
 // normally at the end of this function using the state captured from Record
 func (s *stdOutReader) Read() (string, error) {
+	defer s.stopRecording()
+
 	err := s.w.Close()
 	if err != nil {
 		return "", err
 	}
 	out, err := io.ReadAll(s.r)
-	os.Stdout = s.stdOutState
 
 	return string(out), err
 }
