@@ -127,6 +127,9 @@ var _ = Describe("Describe ingress", func() {
 			Expect(err).ToNot(HaveOccurred())
 			err = runner(context.Background(), t.RosaRuntime, NewDescribeIngressCommand(), []string{})
 			helper.ExpectErrorWithMessage(err, "you need to specify an ingress ID/alias")
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Fails if ingress ID/alias is invalid", func() {
@@ -143,6 +146,9 @@ var _ = Describe("Describe ingress", func() {
 			).To(Equal(
 				"Ingress identifier 'A1b2' isn't valid: it must contain between three and five lowercase letters or digits",
 			))
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Cluster not ready", func() {
@@ -156,6 +162,9 @@ var _ = Describe("Describe ingress", func() {
 			err = runner(context.Background(), t.RosaRuntime, cmd, []string{})
 			Expect(err).ToNot(BeNil())
 			Expect(err.Error()).To(Equal("cluster '123' is not yet ready"))
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Ingress not found", func() {
@@ -170,6 +179,9 @@ var _ = Describe("Describe ingress", func() {
 			err = runner(context.Background(), t.RosaRuntime, cmd, []string{})
 			Expect(err).ToNot(BeNil())
 			Expect(err.Error()).To(Equal("Failed to get ingress 'apps' for cluster '123'"))
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Ingress found", func() {

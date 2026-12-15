@@ -85,6 +85,9 @@ Groups:                              (applications,v0)
 			Expect(err).ToNot(HaveOccurred())
 			err = runner(context.Background(), t.RosaRuntime, NewDescribeLogForwarderCommand(), []string{})
 			helper.ExpectErrorWithMessage(err, "you need to specify a log forwarder ID")
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Fails if log forwarder ID is invalid", func() {
@@ -101,6 +104,9 @@ Groups:                              (applications,v0)
 			).To(Equal(
 				"log forwarder identifier 'INVALID_ID123' isn't valid: it must contain only lowercase letters and digits",
 			))
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Cluster not ready", func() {
@@ -114,6 +120,9 @@ Groups:                              (applications,v0)
 			err = runner(context.Background(), t.RosaRuntime, cmd, []string{})
 			Expect(err).ToNot(BeNil())
 			Expect(err.Error()).To(Equal("cluster '123' is not yet ready"))
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("Log forwarder not found", func() {
@@ -127,6 +136,9 @@ Groups:                              (applications,v0)
 			cmd.Flag("cluster").Value.Set(mockReadyCluster.ID())
 			err = runner(context.Background(), t.RosaRuntime, cmd, []string{})
 			helper.ExpectErrorWithMessage(err, "failed to get log forwarder")
+			stdout, err := t.StdOutReader.Read()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stdout).To(BeEmpty())
 		})
 
 		It("S3 Log forwarder found", func() {
