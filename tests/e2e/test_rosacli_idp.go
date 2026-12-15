@@ -102,7 +102,8 @@ var _ = Describe("Edit IDP",
 				output, err = rosaClient.User.DeleteAdmin(clusterID)
 				Expect(err).To(BeNil())
 				textData = rosaClient.Parser.TextData.Input(output).Parse().Tip()
-				Expect(textData).Should(ContainSubstring("Admin user 'cluster-admin' has been deleted"))
+				Expect(config.AdminDeletionReported(textData)).To(BeTrue(),
+					"expected the cluster-admin user to be reported as deleted, got: %s", textData)
 
 				By("describe admin")
 				output, err = rosaClient.User.DescribeAdmin(clusterID)
@@ -751,7 +752,8 @@ var _ = Describe("Edit IDP",
 						output, err = rosaClient.User.DeleteAdmin(clusterID)
 						Expect(err).To(BeNil())
 						textData = rosaClient.Parser.TextData.Input(output).Parse().Tip()
-						Expect(textData).Should(ContainSubstring("Admin user 'cluster-admin' has been deleted"))
+						Expect(config.AdminDeletionReported(textData)).To(BeTrue(),
+							"expected the cluster-admin user to be reported as deleted, got: %s", textData)
 
 						By("Delete htpasswd idp")
 						for _, idpName := range idpNames {
@@ -829,7 +831,8 @@ var _ = Describe("Edit IDP",
 						output, err = rosaClient.User.DeleteAdmin(clusterID)
 						Expect(err).To(BeNil())
 						textData = rosaClient.Parser.TextData.Input(output).Parse().Tip()
-						Expect(textData).Should(ContainSubstring("Admin user 'cluster-admin' has been deleted"))
+						Expect(config.AdminDeletionReported(textData)).To(BeTrue(),
+							"expected the cluster-admin user to be reported as deleted, got: %s", textData)
 
 						By("Delete htpasswd idp")
 						for _, idpName := range idpNames {
