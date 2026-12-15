@@ -98,7 +98,7 @@ func runWithRuntime(r *rosa.Runtime) error {
 
 	fmt.Println()
 	r.Reporter.Debugf("Checking upgrade eligibility for cluster '%s'", clusterKey)
-	result, err := eligibility.CheckAll(eligibility.NewOCMClient(r.OCMClient), cluster, "")
+	result, err := eligibility.CheckAll(eligibility.NewOCMClient(r.OCMClient), cluster, "", "")
 	if err != nil {
 		r.Reporter.Warnf("Could not check upgrade eligibility: %v", err)
 		return nil

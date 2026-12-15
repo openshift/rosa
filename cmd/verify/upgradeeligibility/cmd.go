@@ -33,6 +33,7 @@ var targetVersionRegexp = regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
 
 var args struct {
 	targetVersion string
+	channelGroup  string
 	output        string
 }
 
@@ -71,6 +72,15 @@ func init() {
 		"Specific target version to check eligibility for (optional)",
 	)
 
+	flags.StringVar(
+		&args.channelGroup,
+		"channel",
+		"",
+		"Channel group to check upgrade availability for (e.g. fast, candidate). "+
+			"Defaults to the cluster's current channel group. "+
+			"Useful for previewing cross-channel paths without switching the cluster.",
+	)
+
 	flags.StringVarP(
 		&args.output,
 		"output",
@@ -99,7 +109,7 @@ func run(cmd *cobra.Command, _ []string) {
 
 	r.Reporter.Debugf("Checking upgrade eligibility for cluster '%s'", clusterKey)
 
-	result, err := eligibility.CheckAll(eligibility.NewOCMClient(r.OCMClient), cluster, args.targetVersion)
+	result, err := eligibility.CheckAll(eligibility.NewOCMClient(r.OCMClient), cluster, args.targetVersion, args.channelGroup)
 	if err != nil {
 		r.Reporter.Errorf("Failed to check upgrade eligibility: %v", err)
 		os.Exit(1)
@@ -117,6 +127,10 @@ func run(cmd *cobra.Command, _ []string) {
 			result.Cluster.Version, result.Cluster.Region)
 		if result.TargetVersion != "" {
 			fmt.Printf("Target:  %s\n", result.TargetVersion)
+		}
+		if result.RequestedChannelGroup != "" {
+			fmt.Printf("Channel: %s (cross-channel preview — cluster is on '%s')\n",
+				result.RequestedChannelGroup, result.Cluster.ChannelGroup)
 		}
 		fmt.Println()
 		fmt.Print(eligibility.FormatHumanReadable(result))
