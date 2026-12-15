@@ -103,6 +103,24 @@ const (
 	Day2TagOCMPoll = 15 * time.Second
 )
 
+// timeouts for the network verifier
+const (
+	// NetworkVerifierCompletionTimeout is the maximum time to wait for every
+	// subnet the verifier actually restarted to reach a terminal state. It
+	// bounds the verification itself and is independent of the sync budget
+	// below.
+	NetworkVerifierCompletionTimeout = 10 * time.Minute
+	// NetworkVerifierSyncTimeout is the maximum time to wait for a verifier
+	// result to reach the cluster inflight checks. Treat this budget as fixed:
+	// it is the service expectation the test exists to police. It is written
+	// in seconds, unlike the completion timeout above, so that it reads as the
+	// 600-second budget the expectation is stated in.
+	NetworkVerifierSyncTimeout = 600 * time.Second
+	// NetworkVerifierPoll is the interval between verifier and inflight-check
+	// read-backs.
+	NetworkVerifierPoll = 20 * time.Second
+)
+
 // disk size
 const (
 	MinClassicDiskSize = 128
