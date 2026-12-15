@@ -1197,7 +1197,7 @@ var _ = Describe("Create account roles for hosted-cp shared vpc", labels.Feature
 	})
 	It("Create/Delete account roles for hosted-cp shared vpc cluster in manual mode - [id:77962]",
 		labels.Critical, labels.Runtime.OCMResources,
-		func() {
+		func(ctx SpecContext) {
 			var (
 				accrolePrefix1     string
 				route53RoleArn     = "arn:aws:iam::641733028092:role/citest-sharevpc-role"
@@ -1238,6 +1238,7 @@ var _ = Describe("Create account roles for hosted-cp shared vpc", labels.Feature
 
 			By("List account roles to check above roles created")
 			accountRoleList, listOutput, err := rosacli.RetryListAccountRoleOnRoleTagsNotFound(
+				ctx,
 				ocmResourceService.ListAccountRole,
 				rosacli.ListAccountRoleMaxAttempts,
 				rosacli.ListAccountRoleRetryDelay,
@@ -1252,7 +1253,7 @@ var _ = Describe("Create account roles for hosted-cp shared vpc", labels.Feature
 			By("Get the installer role to check the attached policies")
 			awsClient, err := aws_client.CreateAWSClient("", "")
 			Expect(err).To(BeNil())
-			aps, err := awsClient.IamClient.ListAttachedRolePolicies(context.TODO(), &iam.ListAttachedRolePoliciesInput{
+			aps, err := awsClient.IamClient.ListAttachedRolePolicies(ctx, &iam.ListAttachedRolePoliciesInput{
 				RoleName: &installerRoleName,
 			})
 			Expect(err).To(BeNil())
