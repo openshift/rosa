@@ -5,6 +5,7 @@ package test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -448,9 +449,17 @@ func (s *stdOutReader) stopRecording() {
 	}
 	s.recording = false
 	os.Stdout = s.stdOutState
-	// Errors are irrelevant here: this only releases a capture the spec has finished with.
-	_ = s.w.Close()
-	_ = s.r.Close()
+
+	// Close both ends before reporting anything, so one failure cannot leak the other
+	// descriptor. Read closes the writer itself and then defers to this function, so finding
+	// the writer already closed is the expected result on that path; any other close error
+	// means a descriptor was lost and should fail the spec instead of disappearing here.
+	writerErr := s.w.Close()
+	readerErr := s.r.Close()
+	if !errors.Is(writerErr, os.ErrClosed) {
+		Expect(writerErr).ToNot(HaveOccurred())
+	}
+	Expect(readerErr).ToNot(HaveOccurred())
 }
 
 // Read reads the output using the information gathered from Record, then returns Stdout to printing
