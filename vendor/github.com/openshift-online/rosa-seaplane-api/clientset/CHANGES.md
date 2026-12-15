@@ -1,5 +1,33 @@
 # Changes
 
+## 0.1.28 Dec 02 2026
+
+- Update module golang.org/x/net to v0.62.0 [SECURITY]
+- ROSAENG-65207 | feat: support registry management in v2
+- feat: manage default ingress DNS and serving cert for hosted clusters
+- chore: bump to k8s 0.37 and pin released openshift/hypershift deps
+
+
+## 0.1.27 Nov 10 2026
+
+- added more testing of ECR env variables, fixed write-mode of ImageContainerSources
+
+
+## 0.1.26 Nov 02 2026
+
+- Remove incorrect kubelet association from ClusterConfiguration
+
+
+## 0.1.25 Oct 29 2026
+
+- feat(api): support HCP custom DNS domains
+
+
+## 0.1.24 Oct 26 2026
+
+- ROSAENG-68147 | feat(pathbind): support Terraform partial updates
+
+
 ## 0.1.23 Oct 23 2026
 
 - ROSAENG-68195 | refactor: mirror awsplatform spec to curate fields

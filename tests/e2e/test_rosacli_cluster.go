@@ -1247,12 +1247,6 @@ var _ = Describe("Edit cluster validation should", labels.Feature.Cluster, func(
 	It("can validate cluster registry config patching well - [id:77149]",
 		labels.Medium, labels.Runtime.Day2, labels.FedRAMP, labels.Seaplane.InProgress,
 		func() {
-			By("Skip testing for V2 clusters - registry config flags not yet supported")
-			isSeaplane := isSeaplaneMode()
-			if isSeaplane {
-				Skip("Registry config editing (--registry-config-*) is not available on Platform API v2 yet")
-			}
-
 			By("edit non-hcp with registry config")
 			hostedCluster, err := clusterService.IsHostedCPCluster(clusterID)
 			Expect(err).ToNot(HaveOccurred())

@@ -48,12 +48,19 @@ type AWSNodePoolPlatform struct {
 	// +optional
 	RootVolume *Volume `json:"rootVolume,omitempty"`
 
-	// resourceTags is an optional list of additional tags to apply to AWS node
-	// instances. Changes to this field will be propagated in-place to AWS EC2 instances and their initial EBS volumes.
-	// Volumes created by the storage operator and attached to instances after they are created do not get these tags applied.
-	//
-	// These will be merged with HostedCluster scoped tags, which take precedence in case of conflicts.
-	// These take precedence over tags defined out of band (i.e., tags added manually or by other tools outside of HyperShift) in AWS in case of conflicts.
+	// resourceTags is a list of additional tags to apply to AWS resources created
+	// for the NodePool. Changes to this field will be propagated in-place to AWS
+	// EC2 instances and their initial EBS volumes. Volumes created by the storage
+	// operator and attached to instances after they are created do not get these
+	// tags applied.
+	// These are merged with HostedCluster-level tags. By default, HostedCluster
+	// tags take precedence when both specify the same key. To allow a NodePool
+	// tag to override a specific HostedCluster tag, set overridePolicy to "Allow"
+	// on the HostedCluster tag.
+	// Tags that only exist at the NodePool level (no conflict) are always applied.
+	// These take precedence over tags defined out of band (i.e., tags added
+	// manually or by other tools outside of HyperShift) in AWS in case of
+	// conflicts.
 	//
 	// See https://docs.aws.amazon.com/general/latest/gr/aws_tagging.html for
 	// information on tagging AWS resources. AWS supports a maximum of 50 tags per
@@ -62,12 +69,21 @@ type AWSNodePoolPlatform struct {
 	//
 	// +kubebuilder:validation:MaxItems=25
 	// +optional
-	ResourceTags []AWSResourceTag `json:"resourceTags,omitempty"`
+	ResourceTags []AWSNodePoolResourceTag `json:"resourceTags,omitempty"`
 
 	// placement specifies the placement options for the EC2 instances.
 	//
 	// +optional
 	Placement *PlacementOptions `json:"placement,omitempty"`
+
+	// cpuOptions specifies CPU configuration for EC2 instances.
+	// Supported on C8i, M8i, and R8i instance families.
+	// When omitted, AWS defaults are used (nested virtualization is not enabled).
+	// To revert to default behavior after setting cpuOptions, remove the entire
+	// cpuOptions field rather than clearing individual sub-fields.
+	//
+	// +optional
+	CPUOptions CPUOptions `json:"cpuOptions,omitzero"`
 }
 
 // PlacementOptions specifies the placement options for the EC2 instances.
@@ -150,6 +166,49 @@ type SpotOptions struct {
 	// +kubebuilder:validation:MaxLength=20
 	MaxPrice string `json:"maxPrice,omitempty"`
 }
+
+// AWSResourceTagOverridePolicy specifies whether a HostedCluster-level AWS resource tag
+// can be overridden by a NodePool-level tag with the same key.
+// This field is only meaningful on HostedCluster-level tags (AWSClusterResourceTag).
+//
+// +kubebuilder:validation:Enum=Allow;Deny
+type AWSResourceTagOverridePolicy string
+
+const (
+	// AWSResourceTagOverridePolicyAllow permits a NodePool tag to override this
+	// HostedCluster tag when both share the same key.
+	AWSResourceTagOverridePolicyAllow AWSResourceTagOverridePolicy = "Allow"
+
+	// AWSResourceTagOverridePolicyDeny prevents a NodePool tag from overriding
+	// this HostedCluster tag when both share the same key. The HostedCluster
+	// value is preserved. This is the default behavior when the field is unset.
+	AWSResourceTagOverridePolicyDeny AWSResourceTagOverridePolicy = "Deny"
+)
+
+// CPUOptions specifies CPU configuration for EC2 instances.
+// At least one field must be specified when cpuOptions is present.
+//
+// +kubebuilder:validation:MinProperties=1
+type CPUOptions struct {
+	// nestedVirtualizationPolicy indicates whether to enable nested virtualization on the instance.
+	// Supported on C8i, M8i, and R8i instance families.
+	// When omitted, nested virtualization is not enabled (AWS default behavior).
+	//
+	// +optional
+	// +kubebuilder:validation:Enum=Enabled;Disabled
+	NestedVirtualizationPolicy NestedVirtualizationPolicy `json:"nestedVirtualizationPolicy,omitempty"`
+}
+
+// NestedVirtualizationPolicy indicates whether nested virtualization is enabled or disabled.
+type NestedVirtualizationPolicy string
+
+const (
+	// NestedVirtualizationEnabled enables nested virtualization on the instance.
+	NestedVirtualizationEnabled NestedVirtualizationPolicy = "Enabled"
+
+	// NestedVirtualizationDisabled disables nested virtualization on the instance.
+	NestedVirtualizationDisabled NestedVirtualizationPolicy = "Disabled"
+)
 
 // MarketType describes the market type for EC2 instances.
 type MarketType string
@@ -327,6 +386,7 @@ const (
 )
 
 // AWSPlatformSpec specifies configuration for clusters running on Amazon Web Services.
+// +openshift:validation:FeatureGateAwareXValidation:featureGate=AWSManagedDNS,rule="has(oldSelf.managedDNS) == has(self.managedDNS)",message="managedDNS cannot be added or removed after creation"
 type AWSPlatformSpec struct {
 	// region is the AWS region in which the cluster resides. This configures the
 	// OCP control plane cloud integrations, and is used by NodePool to resolve
@@ -373,11 +433,15 @@ type AWSPlatformSpec struct {
 	// Changes to this field will be propagated in-place to AWS resources (VPC Endpoints, EC2 instances, initial EBS volumes and default/endpoint security groups).
 	// These tags will be propagated to the infrastructure CR in the guest cluster, where other OCP operators might choose to honor this input to reconcile AWS resources created by them.
 	// Please consult the official documentation for a list of all AWS resources that support in-place tag updates.
+	// For NodePool-created resources (EC2 instances and their initial EBS volumes), these will be merged with NodePool-scoped tags.
+	// By default, HostedCluster tags take precedence over NodePool tags when both specify the same key.
+	// To allow a NodePool tag to override a specific HostedCluster tag, set overridePolicy to "Allow" on that tag.
+	// Cluster-scoped resources (VPC endpoints, security groups) only receive HostedCluster tags.
 	// These take precedence over tags defined out of band (i.e., tags added manually or by other tools outside of HyperShift) in AWS in case of conflicts.
 	//
 	// +kubebuilder:validation:MaxItems=25
 	// +optional
-	ResourceTags []AWSResourceTag `json:"resourceTags,omitempty"`
+	ResourceTags []AWSClusterResourceTag `json:"resourceTags,omitempty"`
 
 	// endpointAccess specifies the publishing scope of cluster endpoints. The
 	// default is Public.
@@ -425,11 +489,27 @@ type AWSPlatformSpec struct {
 	// before they are terminated, providing a best effort for graceful shutdown.
 	//
 	// Supports both standard and FIFO queues (FIFO queues end with .fifo suffix).
+	// Supports FedRAMP/FIPS endpoints (sqs-fips prefix) and GovCloud regions.
 	//
 	// +optional
 	// +kubebuilder:validation:MaxLength=512
-	// +kubebuilder:validation:Pattern=`^https://sqs\.[a-z0-9-]+\.amazonaws\.com/[0-9]{12}/[a-zA-Z0-9_-]+(\.fifo)?$`
+	// +kubebuilder:validation:Pattern=`^https://sqs(-fips)?\.([a-z0-9-]+)\.amazonaws\.com/[0-9]{12}/[a-zA-Z0-9_-]+(\.fifo)?$`
 	TerminationHandlerQueueURL string `json:"terminationHandlerQueueURL,omitempty"`
+
+	// managedDNS configures managed Route53 DNS zones for this cluster.
+	// Managed DNS is enabled when this field is set, which requires
+	// ingressDomainPrefix. When enabled, the control plane operator creates and
+	// reconciles the cluster's DNS zones in the customer's AWS account instead of
+	// requiring them to be pre-created externally and passed in as zone IDs.
+	// For standard clusters this covers the .hypershift.local private zone and
+	// the public and private ingress zones. For shared VPC clusters only the
+	// public ingress zone is managed, since the .hypershift.local and private
+	// ingress zones are owned by the VPC owner.
+	// managedDNS can only be set at cluster creation; it cannot be added to or
+	// removed from an existing cluster.
+	// +optional
+	// +openshift:enable:FeatureGate=AWSManagedDNS
+	ManagedDNS AWSManagedDNSSpec `json:"managedDNS,omitzero"`
 }
 
 // AWSSharedVPC contains fields needed to create a HostedCluster using a VPC that has been
@@ -466,15 +546,25 @@ type AWSRoleCredentials struct {
 }
 
 // AWSResourceTag is a tag to apply to AWS resources created for the cluster.
+//
+// Deprecated: Use AWSClusterResourceTag, AWSNodePoolResourceTag, or
+// AWSEndpointServiceResourceTag instead. AWSClusterResourceTag preserves the
+// existing tag precedence (HostedCluster wins by default) and adds an optional
+// overridePolicy field. Set overridePolicy to "Allow" on a HostedCluster tag
+// to permit NodePool tags to override it.
 type AWSResourceTag struct {
 	// key is the key of the tag.
+	// Must be between 1 and 128 characters and may only contain letters, digits,
+	// spaces, and the characters _ . : / = + - @
 	//
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=128
-	// +kubebuilder:validation:Pattern=`^[0-9A-Za-z_.:/=+-@]+$`
+	// +kubebuilder:validation:XValidation:rule=`self.matches('^[0-9A-Za-z _.:/=+@-]+$')`,message="key must only contain letters, digits, spaces, and the characters _ . : / = + - @"
 	Key string `json:"key"`
 	// value is the value of the tag.
+	// Must be between 1 and 256 characters and may only contain letters, digits,
+	// spaces, and the characters _ . : / = + - @
 	//
 	// Some AWS service do not support empty values. Since tags are added to
 	// resources in many services, the length of the tag value must meet the
@@ -483,8 +573,76 @@ type AWSResourceTag struct {
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256
-	// +kubebuilder:validation:Pattern=`^[0-9A-Za-z_.:/=+-@]+$`
+	// +kubebuilder:validation:XValidation:rule=`self.matches('^[0-9A-Za-z _.:/=+@-]+$')`,message="value must only contain letters, digits, spaces, and the characters _ . : / = + - @"
 	Value string `json:"value"`
+}
+
+// AWSClusterResourceTag is a tag to apply to AWS resources created for a
+// HostedCluster. It extends the base tag with an overridePolicy field that
+// controls whether NodePool-level tags can override this tag.
+type AWSClusterResourceTag struct {
+	// key is the key of the tag.
+	// Must be between 1 and 128 characters and may only contain letters, digits,
+	// spaces, and the characters _ . : / = + - @
+	//
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:XValidation:rule=`self.matches('^[0-9A-Za-z _.:/=+@-]+$')`,message="key must only contain letters, digits, spaces, and the characters _ . : / = + - @"
+	Key string `json:"key,omitempty"`
+	// value is the value of the tag.
+	// Must be between 1 and 256 characters and may only contain letters, digits,
+	// spaces, and the characters _ . : / = + - @
+	//
+	// Some AWS service do not support empty values. Since tags are added to
+	// resources in many services, the length of the tag value must meet the
+	// requirements of all services.
+	//
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:XValidation:rule=`self.matches('^[0-9A-Za-z _.:/=+@-]+$')`,message="value must only contain letters, digits, spaces, and the characters _ . : / = + - @"
+	Value string `json:"value,omitempty"`
+	// overridePolicy controls whether a NodePool-level tag with the same key can
+	// override this HostedCluster-level tag.
+	//
+	// When set to "Allow", a NodePool tag with the same key will take precedence
+	// over this HostedCluster tag. When set to "Deny" or omitted, the
+	// HostedCluster value is preserved and the NodePool tag is ignored for that
+	// key.
+	//
+	// +optional
+	OverridePolicy AWSResourceTagOverridePolicy `json:"overridePolicy,omitempty"`
+}
+
+// AWSNodePoolResourceTag is a tag to apply to AWS resources created for a
+// NodePool. These tags are merged with HostedCluster-level tags. By default,
+// HostedCluster tags take precedence when both specify the same key. To allow
+// a NodePool tag to override a specific HostedCluster tag, set overridePolicy
+// to "Allow" on the HostedCluster tag.
+type AWSNodePoolResourceTag struct {
+	// key is the key of the tag.
+	// Must be between 1 and 128 characters and may only contain letters, digits,
+	// spaces, and the characters _ . : / = + - @
+	//
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:XValidation:rule=`self.matches('^[0-9A-Za-z _.:/=+@-]+$')`,message="key must only contain letters, digits, spaces, and the characters _ . : / = + - @"
+	Key string `json:"key,omitempty"`
+	// value is the value of the tag.
+	// Must be between 1 and 256 characters and may only contain letters, digits,
+	// spaces, and the characters _ . : / = + - @
+	//
+	// Some AWS service do not support empty values. Since tags are added to
+	// resources in many services, the length of the tag value must meet the
+	// requirements of all services.
+	//
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:XValidation:rule=`self.matches('^[0-9A-Za-z _.:/=+@-]+$')`,message="value must only contain letters, digits, spaces, and the characters _ . : / = + - @"
+	Value string `json:"value,omitempty"`
 }
 
 // AWSRolesRef contains references to various AWS IAM roles required for operators to make calls against the AWS API.
@@ -1086,6 +1244,121 @@ type AWSKMSKeyEntry struct {
 	ARN string `json:"arn,omitempty"`
 }
 
+// AWSDNSZoneType defines the purpose of a managed DNS zone.
+// +kubebuilder:validation:Enum=PublicIngress;PrivateIngress
+type AWSDNSZoneType string
+
+const (
+	PublicIngressZone  AWSDNSZoneType = "PublicIngress"
+	PrivateIngressZone AWSDNSZoneType = "PrivateIngress"
+)
+
+// AWSDNSZoneStatus represents a managed Route53 DNS zone and its metadata.
+type AWSDNSZoneStatus struct {
+	// zoneID is the Route53 hosted zone ID.
+	// Must be 2-32 characters and a valid Route53 hosted zone ID: a leading 'Z'
+	// followed by uppercase alphanumeric characters.
+	// +required
+	// +kubebuilder:validation:MinLength=2
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:XValidation:rule="self.matches('^Z[A-Z0-9]+$')",message="zoneID must be a Route53 hosted zone ID: a leading 'Z' followed by uppercase alphanumeric characters"
+	ZoneID string `json:"zoneID,omitempty"`
+
+	// zoneType indicates the purpose of the zone.
+	// Valid values are:
+	// "PublicIngress": the public Route53 zone holding the publicly resolvable
+	// ingress DNS records (e.g. *.apps and the console) and ACME certificate
+	// validation records.
+	// "PrivateIngress": the private Route53 zone serving VPC-internal ingress
+	// DNS resolution for the guest cluster.
+	// +required
+	ZoneType AWSDNSZoneType `json:"zoneType,omitempty"`
+
+	// name is the DNS name of the hosted zone.
+	// name must be at most 253 characters in length (the maximum length of a DNS
+	// name) and must consist only of alphanumeric characters, hyphens, and periods.
+	// Each period-separated segment must start and end with an alphanumeric character.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$')",message="name must be a valid DNS domain name consisting of alphanumeric characters, hyphens, and periods, where each segment starts and ends with an alphanumeric character"
+	Name string `json:"name,omitempty"`
+
+	// nameServers are the authoritative name servers for this zone.
+	// Used for NS delegation when external-dns is not available.
+	// When omitted, there are no name servers to report: private ingress zones
+	// never populate this field, and a public zone has none until its delegation
+	// set has been resolved.
+	// When present, contains 1-8 unique name servers. Each name server must be at
+	// most 253 characters in length and must consist only of alphanumeric characters,
+	// hyphens, and periods, where each period-separated segment starts and ends with
+	// an alphanumeric character.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=253
+	// +kubebuilder:validation:items:XValidation:rule="self.matches('^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$')",message="each nameServer must be a valid DNS domain name consisting of alphanumeric characters, hyphens, and periods, where each segment starts and ends with an alphanumeric character"
+	NameServers []string `json:"nameServers,omitempty"`
+}
+
+// NSDelegationMode specifies how NS delegation is performed for managed DNS zones.
+// +kubebuilder:validation:Enum=ExternalDNS;Manual
+type NSDelegationMode string
+
+const (
+	NSDelegationExternalDNS NSDelegationMode = "ExternalDNS"
+	NSDelegationManual      NSDelegationMode = "Manual"
+)
+
+// AWSManagedDNSDelegationSpec configures service-side DNS delegation for
+// certificate generation. When set, the ControlPlaneOperator creates an ACME
+// DNS01 challenge CNAME in the public ingress zone pointing back to the parent
+// zone, and handles NS delegation based on the nsDelegationMode.
+type AWSManagedDNSDelegationSpec struct {
+	// nsDelegationMode specifies how NS delegation records are created in the parent zone.
+	// "ExternalDNS": the ControlPlaneOperator creates a DNSEndpoint CR in the control plane namespace;
+	// external-dns creates NS records in the parent zone.
+	// "Manual": the consuming platform handles NS delegation using nameservers
+	// reported in HostedCluster status.
+	// +required
+	NSDelegationMode NSDelegationMode `json:"nsDelegationMode,omitempty"`
+}
+
+// AWSManagedDNSSpec configures ControlPlaneOperator-managed Route53 DNS zones
+// for ingress. When set, the ControlPlaneOperator creates public and private
+// ingress Route53 zones in the customer's AWS account using ingressDomainPrefix
+// to form the zone domain name.
+// Delegation (ACME CNAME + NS records) is configured separately via the
+// delegation field.
+type AWSManagedDNSSpec struct {
+	// ingressDomainPrefix is the subdomain prefix for the managed ingress DNS zones.
+	// The zone is created as {ingressDomainPrefix}.{clusterBaseDomain}, where
+	// {clusterBaseDomain} is the cluster base domain configured via the HostedCluster
+	// spec.dns (baseDomainPrefix and baseDomain).
+	// When delegation is configured, this prefix creates a DNS delegation boundary
+	// that separates the ingress zone from the cluster domain, enabling ACME
+	// challenge CNAME delegation back to the parent zone.
+	// Must be 1-63 characters, consist only of lowercase alphanumeric characters or
+	// hyphens, and must start and end with an alphanumeric character.
+	// ingressDomainPrefix is immutable.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')",message="ingressDomainPrefix must consist of lowercase alphanumeric characters or '-', and must start and end with an alphanumeric character"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="ingressDomainPrefix is immutable"
+	IngressDomainPrefix string `json:"ingressDomainPrefix,omitempty"`
+
+	// delegation configures service-side DNS delegation for certificate generation.
+	// When set, the ControlPlaneOperator creates an ACME DNS01 challenge CNAME in the
+	// public ingress zone and handles NS delegation based on the nsDelegationMode.
+	// When absent, only zones are created and the consuming platform handles
+	// delegation and certificate management.
+	// +optional
+	Delegation AWSManagedDNSDelegationSpec `json:"delegation,omitzero"`
+}
+
 // AWSPlatformStatus contains status specific to the AWS platform
 type AWSPlatformStatus struct {
 	// defaultWorkerSecurityGroupID is the ID of a security group created by
@@ -1094,4 +1367,15 @@ type AWSPlatformStatus struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=255
 	DefaultWorkerSecurityGroupID string `json:"defaultWorkerSecurityGroupID,omitempty"`
+
+	// dnsZones contains DNS zone information for zones managed by the control plane operator.
+	// Contains 1-2 entries keyed by zoneType, so at most one PublicIngress zone and
+	// one PrivateIngress zone.
+	// +optional
+	// +listType=map
+	// +listMapKey=zoneType
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=2
+	// +openshift:enable:FeatureGate=AWSManagedDNS
+	DNSZones []AWSDNSZoneStatus `json:"dnsZones,omitempty"`
 }

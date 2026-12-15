@@ -25,11 +25,6 @@ var clusterCreateBoolFields = []clusterCreateBoolField{
 		get:  func(i *ClusterCreateInput) *bool { return i.DeleteProtection },
 	},
 	{
-		flag: "serialize-image-pulls",
-		set:  func(i *ClusterCreateInput, p *bool) { i.SerializeImagePulls = p },
-		get:  func(i *ClusterCreateInput) *bool { return i.SerializeImagePulls },
-	},
-	{
 		flag: "multi-arch",
 		set:  func(i *ClusterCreateInput, p *bool) { i.MultiArch = p },
 		get:  func(i *ClusterCreateInput) *bool { return i.MultiArch },
@@ -47,11 +42,6 @@ var clusterUpdateBoolFields = []clusterUpdateBoolField{
 		flag: "delete-protection",
 		set:  func(i *ClusterUpdateInput, p *bool) { i.DeleteProtection = p },
 		get:  func(i *ClusterUpdateInput) *bool { return i.DeleteProtection },
-	},
-	{
-		flag: "serialize-image-pulls",
-		set:  func(i *ClusterUpdateInput, p *bool) { i.SerializeImagePulls = p },
-		get:  func(i *ClusterUpdateInput) *bool { return i.SerializeImagePulls },
 	},
 	{
 		flag: "multi-arch",
@@ -99,12 +89,12 @@ func TestNormalizeClusterCreateInput_keepsChangedBoolFlags(t *testing.T) {
 	}
 }
 
-func TestNormalizeClusterCreateInput_clearsUnsetSerializeImagePullsFromExpand(t *testing.T) {
+func TestNormalizeClusterCreateInput_clearsUnsetDeleteProtectionFromExpand(t *testing.T) {
 	cmd := &cobra.Command{}
-	cmd.Flags().Bool("serialize-image-pulls", false, "")
+	cmd.Flags().Bool("delete-protection", false, "")
 
 	input := &ClusterCreateInput{
-		SerializeImagePulls: new(bool),
+		DeleteProtection: new(bool),
 	}
 	normalizeClusterCreateInput(cmd, input)
 
@@ -112,9 +102,8 @@ func TestNormalizeClusterCreateInput_clearsUnsetSerializeImagePullsFromExpand(t 
 	if err := pathbind.Expand(context.Background(), *input, obj); err != nil {
 		t.Fatalf("Expand failed: %v", err)
 	}
-	cfg := obj.Spec.HostedCluster.Configuration
-	if cfg != nil && cfg.Kubelet != nil && cfg.Kubelet.SerializeImagePulls != nil {
-		t.Fatal("expected serializeImagePulls omitted from expanded cluster spec")
+	if obj.Spec.DeleteProtection != nil {
+		t.Fatal("expected deleteProtection omitted from expanded cluster spec")
 	}
 }
 

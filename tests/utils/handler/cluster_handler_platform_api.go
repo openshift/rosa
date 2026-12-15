@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -175,6 +176,29 @@ func (ch *clusterHandler) buildSeaplaneCreateFlags() ([]string, error) {
 	}
 	if pc.DisableCapabilities != "" {
 		flags = append(flags, "--disable-cluster-capabilities", pc.DisableCapabilities)
+	}
+	if pc.RegistriesConfig {
+		certificate, err := helper.CreatePEMCertificate()
+		if err != nil {
+			return flags, err
+		}
+		caFile := filepath.Join(config.Test.OutputDir, clusterName+"-registry-ca.json")
+		if _, err := helper.CreateFileWithContent(caFile, map[string]string{"test.io": certificate}); err != nil {
+			return flags, err
+		}
+		flags = append(flags,
+			"--registry-config-additional-trusted-ca", caFile,
+			"--registry-config-insecure-registries", "test.com,*.example",
+			"--registry-config-allowed-registries-for-import", "quay.io:false,test.com:true",
+		)
+		if pc.AllowedRegistries {
+			// The API requires these exact platform registry entries in allowlist mode.
+			flags = append(flags, "--registry-config-allowed-registries",
+				"image-registry.openshift-image-registry.svc:5000,quay.io,registry.redhat.io,registry.access.redhat.com")
+		} else if pc.BlockedRegistries {
+			flags = append(flags, "--registry-config-blocked-registries", "blocked.example.com,*.test")
+		}
+		ch.clusterConfig.RegistryConfig = true
 	}
 
 	log.Logger.Info("V2 Add Networking defaults.")

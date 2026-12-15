@@ -296,6 +296,9 @@ func seaplaneClusterToMap(
 		configuration.Scheduler.Profile != "" {
 		m["scheduler_profile"] = string(configuration.Scheduler.Profile)
 	}
+	if registry := registryConfigToMap(c); len(registry) > 0 {
+		m["registry_config"] = registry
+	}
 	if apiURL != "" || apiListening != "" {
 		m["api"] = map[string]interface{}{
 			"url":       apiURL,
@@ -606,7 +609,7 @@ func seaplaneClusterToString(
 	}
 	s += schedulerProfileStr
 
-	return s
+	return s + registryConfigToString(c)
 }
 
 func seaplaneAPIURL(c *v1alpha1.Cluster) string {

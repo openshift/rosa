@@ -4,6 +4,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
@@ -184,6 +185,44 @@ var _ = Describe("GenerateClusterCreateFlags seaplane", func() {
 	AfterEach(func() {
 		seaplane.Reset()
 	})
+
+	DescribeTable("includes registry configuration from the cluster profile", func(allowlist bool) {
+		seaplane.SetFromFlag("https://example.execute-api.us-east-1.amazonaws.com/prod")
+		GinkgoT().Setenv("CLUSTER_NAME", "registry-e2e-test")
+		GinkgoT().Setenv("SEAPLANE_VERSION", "")
+		GinkgoT().Setenv("OCP_IMAGE", "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi")
+		previousOutputDir := config.Test.OutputDir
+		config.Test.OutputDir = GinkgoT().TempDir()
+		DeferCleanup(func() { config.Test.OutputDir = previousOutputDir })
+		ch := &clusterHandler{
+			profile: &Profile{Region: "us-east-1", ClusterConfig: &ClusterConfig{
+				HCP: true, RegistriesConfig: true, AllowedRegistries: allowlist, BlockedRegistries: !allowlist,
+			}},
+			clusterConfig:    &ClusterConfigure.ClusterConfig{},
+			clusterDetail:    &ClusterDetail{},
+			resourcesHandler: &resourcesHandler{persist: false, resources: &Resources{}},
+		}
+		flags, err := ch.GenerateClusterCreateFlags()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(flags).To(ContainElements("--registry-config-insecure-registries", "test.com,*.example",
+			"--registry-config-allowed-registries-for-import", "quay.io:false,test.com:true"))
+		if allowlist {
+			Expect(flags).To(ContainElements("--registry-config-allowed-registries",
+				"image-registry.openshift-image-registry.svc:5000,quay.io,registry.redhat.io,registry.access.redhat.com"))
+			Expect(flags).NotTo(ContainElement("--registry-config-blocked-registries"))
+		} else {
+			Expect(flags).To(ContainElements("--registry-config-blocked-registries", "blocked.example.com,*.test"))
+			Expect(flags).NotTo(ContainElement("--registry-config-allowed-registries"))
+		}
+		caFile := filepath.Join(config.Test.OutputDir, "registry-e2e-test-registry-ca.json")
+		Expect(flags).To(ContainElements("--registry-config-additional-trusted-ca", caFile))
+		data, err := os.ReadFile(caFile)
+		Expect(err).NotTo(HaveOccurred())
+		var certificates map[string]string
+		Expect(json.Unmarshal(data, &certificates)).To(Succeed())
+		Expect(certificates["test.io"]).To(HavePrefix("-----BEGIN CERTIFICATE-----"))
+		Expect(ch.clusterConfig.RegistryConfig).To(BeTrue())
+	}, Entry("allowlist", true), Entry("blocklist", false))
 
 	DescribeTable("rejects custom KMS before preparing any resources",
 		func(kmsKey, etcdKMS bool) {

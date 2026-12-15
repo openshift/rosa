@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/openshift/rosa/pkg/aws"
+	"github.com/openshift/rosa/pkg/clusterregistryconfig"
 	"github.com/openshift/rosa/pkg/helper/roles"
 	urlHelper "github.com/openshift/rosa/pkg/helper/url"
 	rosainput "github.com/openshift/rosa/pkg/input"
@@ -41,8 +42,9 @@ var supportedChannelGroups = map[string]struct{}{
 }
 
 var (
-	exitFn              = func(code int) { os.Exit(code) }
-	seaplaneEditCluster = func(cmd *cobra.Command) {
+	confirmRegistryChange = PromptUserToAcceptRegistryChange
+	exitFn                = func(code int) { os.Exit(code) }
+	seaplaneEditCluster   = func(cmd *cobra.Command) {
 		r := rosa.NewRuntime().WithSeaplane()
 		defer r.Cleanup()
 		runSeaplaneEdit(r, cmd)
@@ -73,6 +75,9 @@ func runSeaplaneEdit(r *rosa.Runtime, cmd *cobra.Command) {
 	if err := h.PreRequest(cmd.Context(), r, &seaplaneClusterUpdateInput); err != nil {
 		r.Reporter.Errorf("%v", err)
 		exitFn(1)
+		return
+	}
+	if h.registryConfig != nil && !confirmRegistryChange(r) {
 		return
 	}
 
@@ -108,10 +113,24 @@ type seaplaneClusterUpdate struct {
 	cmd                   *cobra.Command
 	additionalTrustBundle *string
 	tags                  map[string]string
+	registryConfig        *clusterregistryconfig.SeaplaneRegistryConfig
 }
 
 func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 	input *seaplanepathbind.ClusterUpdateInput) error {
+	registry, registryErr := clusterregistryconfig.BuildSeaplaneRegistryConfig(clusterRegistryConfigArgs,
+		clusterregistryconfig.SeaplaneRegistryConfigChanges{
+			AllowedRegistries:          h.cmd.Flags().Changed("registry-config-allowed-registries"),
+			BlockedRegistries:          h.cmd.Flags().Changed("registry-config-blocked-registries"),
+			InsecureRegistries:         h.cmd.Flags().Changed("registry-config-insecure-registries"),
+			AllowedRegistriesForImport: h.cmd.Flags().Changed("registry-config-allowed-registries-for-import"),
+			AdditionalTrustedCA:        h.cmd.Flags().Changed("registry-config-additional-trusted-ca"),
+			PlatformAllowlist:          h.cmd.Flags().Changed("registry-config-platform-allowlist"),
+		})
+	if registryErr != nil {
+		return registryErr
+	}
+	h.registryConfig = registry
 	tagsChanged := h.cmd.Flags().Changed("tags")
 	if tagsChanged {
 		tags, err := aws.ParseUserTags([]string{input.Tags}, aws.UserTagOptions{})
@@ -130,12 +149,12 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 		!channelChanged && !schedulerProfileChanged && !h.cmd.Flags().Changed("no-proxy") &&
 		!h.cmd.Flags().Changed("http-proxy") && !h.cmd.Flags().Changed("https-proxy") &&
 		!h.cmd.Flags().Changed("additional-trust-bundle-file") &&
-		!additionalPrincipalsChanged && !spotTerminationQueueChanged {
+		!additionalPrincipalsChanged && !spotTerminationQueueChanged && h.registryConfig == nil {
 		return fmt.Errorf(
 			"specify at least one supported flag: --expiration, --expiration-time, " +
 				"--tags, --delete-protection, --channel-group, --channel, --scheduler-profile, " +
 				"--http-proxy, --https-proxy, --no-proxy, --additional-trust-bundle-file, " +
-				"--additional-allowed-principals, --spot-termination-queue-url",
+				"--additional-allowed-principals, --spot-termination-queue-url, --registry-config-*",
 		)
 	}
 
@@ -316,6 +335,14 @@ func (h *seaplaneClusterUpdate) buildSpecPatch(input *seaplanepathbind.ClusterUp
 		hostedClusterAWSPatch(spec)["terminationHandlerQueueURL"] = input.TerminationHandlerQueueURL
 	}
 	configuration := map[string]any{}
+	if h.registryConfig != nil {
+		if image := h.registryConfig.ImagePatch(); len(image) > 0 {
+			configuration["image"] = image
+		}
+		if h.registryConfig.AdditionalTrustedCA != nil {
+			spec["registryAdditionalTrustedCA"] = h.registryConfig.AdditionalTrustedCA
+		}
+	}
 	if h.cmd.Flags().Changed("scheduler-profile") {
 		configuration["scheduler"] = map[string]any{"profile": input.SchedulerProfile}
 	}
