@@ -1237,9 +1237,16 @@ var _ = Describe("Create account roles for hosted-cp shared vpc", labels.Feature
 			}
 
 			By("List account roles to check above roles created")
-			accountRoleList, _, err := ocmResourceService.ListAccountRole()
-			Expect(err).To(BeNil())
+			accountRoleList, listOutput, err := rosacli.RetryListAccountRoleOnRoleTagsNotFound(
+				ocmResourceService.ListAccountRole,
+				rosacli.ListAccountRoleMaxAttempts,
+				rosacli.ListAccountRoleRetryDelay,
+			)
+			Expect(err).To(BeNil(), "list account-roles failed after %d attempts: %s",
+				rosacli.ListAccountRoleMaxAttempts, listOutput.String())
 			installerRole := accountRoleList.InstallerRole(accrolePrefix1, true)
+			Expect(installerRole).ToNot(BeNil(),
+				"no hosted-cp installer role found for prefix %s", accrolePrefix1)
 			installerRoleName := installerRole.RoleName
 
 			By("Get the installer role to check the attached policies")
