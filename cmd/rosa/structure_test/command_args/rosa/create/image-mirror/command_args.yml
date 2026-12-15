@@ -1,4 +1,5 @@
 - name: cluster
+- name: id
 - name: type
 - name: source
 - name: mirrors

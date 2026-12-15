@@ -21,7 +21,8 @@ var (
 			&AccountFeatureGate{}, &AccountFeatureGateList{},
 			&ManagementCluster{}, &ManagementClusterList{},
 			&Placement{}, &PlacementList{},
-			&OperatorRoleDiscovery{}, &OperatorRoleDiscoveryList{},
+			&RoleDiscovery{}, &RoleDiscoveryList{},
+			&AWSAccountAssociation{}, &AWSAccountAssociationList{},
 		)
 		return nil
 	})

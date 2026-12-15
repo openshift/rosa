@@ -127,10 +127,8 @@ var _ = Describe("Edit image mirror", func() {
 				options.Args().Id = "different-id"
 				options.Args().Mirrors = []string{"mirror.example.com"}
 				runner := EditImageMirrorRunner(options)
-				err := t.StdOutReader.Record()
-				Expect(err).ToNot(HaveOccurred())
 				cmd := NewEditImageMirrorCommand()
-				err = cmd.Flag("cluster").Value.Set(clusterId)
+				err := cmd.Flag("cluster").Value.Set(clusterId)
 				Expect(err).ToNot(HaveOccurred())
 				// Should use positional argument (imageMirrorId) instead of options.Args().Id
 				err = runner(context.Background(), t.RosaRuntime, cmd, []string{imageMirrorId})

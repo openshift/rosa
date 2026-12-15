@@ -84,33 +84,43 @@ func operatorRoleOIDCSubject(serviceAccounts []string) (string, error) {
 	return string(encodedSubject), nil
 }
 
-// fetchOperatorRolesFromDiscovery reads the canonical definition set from the
-// platform's OperatorRoleDiscovery singleton. This is the single source of
-// truth — no per-client hardcoding.
+// fetchOperatorRolesFromDiscovery reads operator and worker definitions from
+// the platform's role discovery singleton.
 func fetchOperatorRolesFromDiscovery(r *rosa.Runtime) ([]operatorRoleSpec, error) {
 	if r.SeaplaneClient == nil {
 		return nil, fmt.Errorf("seaplane client not initialized — discovery endpoint required")
 	}
 	ctx := context.Background()
-	discovery, err := r.SeaplaneClient.SeaplaneV1alpha1().OperatorRoleDiscoveries().Get(ctx, "operator-roles", platform.GetOptions{})
+	discoveries, err := r.SeaplaneClient.SeaplaneV1alpha1().RoleDiscoveries().List(ctx, platform.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get operator role discovery from platform: %w", err)
+		return nil, fmt.Errorf("failed to list role discoveries from platform: %w", err)
 	}
-	if len(discovery.Spec.Roles) == 0 {
-		return nil, fmt.Errorf("operator role discovery returned no roles (version %s) — platform misconfiguration", discovery.Spec.Version)
+	if len(discoveries.Items) != 1 {
+		return nil, fmt.Errorf("expected one role discovery from platform, got %d", len(discoveries.Items))
 	}
-	r.Reporter.Infof("Fetched %d operator role definitions version %s from Platform API", len(discovery.Spec.Roles), discovery.Spec.Version)
-	out := make([]operatorRoleSpec, 0, len(discovery.Spec.Roles))
+
+	discovery := discoveries.Items[0]
+	roles := make([]operatorRoleSpec, 0, len(discovery.Spec.Roles))
 	for _, role := range discovery.Spec.Roles {
-		out = append(out, operatorRoleSpec{
+		// Installer role setup is handled separately from operator role creation.
+		if role.Kind != public.RoleKindOperatorRole && role.Kind != public.RoleKindWorker {
+			continue
+		}
+		roles = append(roles, operatorRoleSpec{
 			Name:              role.Name,
 			ServiceAccounts:   role.ServiceAccounts,
 			ManagedPolicyArns: role.ManagedPolicyArns,
 			Description:       role.Description,
-			IsWorkerRole:      role.Kind == public.OperatorRoleKindWorker,
+			IsWorkerRole:      role.Kind == public.RoleKindWorker,
 		})
 	}
-	return out, nil
+	if len(roles) == 0 {
+		return nil, fmt.Errorf("operator role discovery returned no roles (version %s) — platform misconfiguration",
+			discovery.Spec.Version)
+	}
+	r.Reporter.Infof("Fetched %d operator role definitions version %s from Platform API",
+		len(roles), discovery.Spec.Version)
+	return roles, nil
 }
 
 // oidcIssuerDomainFromUrl derives the OIDC issuer domain (host + path, without the

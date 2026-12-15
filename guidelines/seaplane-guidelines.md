@@ -429,7 +429,7 @@ Use this to plan future additions to the Seaplane path.
 | `--audit-log-arn` | Not used | Optional |
 | `--autonode` / `--autonode-iam-role-arn` | Not used | Optional |
 | `--additional-allowed-principals` | Not used | Optional (Shared VPC) |
-| `--registry-config-*` | Not used | Optional |
+| `--registry-config-*` | Supported except `--registry-config-platform-allowlist` | Optional |
 | `--billing-account` | Not used | Optional |
 | `--network-type` | Not used | Optional |
 | `--channel-group` / `--channel` | Not used | Optional |

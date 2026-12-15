@@ -28,17 +28,22 @@ import (
 
 type V1alpha1PublicInterface interface {
 	RESTClient() rest.Interface
+	AWSAccountAssociationsGetter
 	AccountFeatureGatesGetter
 	ClustersGetter
 	DNSReservationsGetter
 	NodePoolsGetter
 	OidcConfigsGetter
-	OperatorRoleDiscoveriesGetter
+	RoleDiscoveriesGetter
 }
 
 // V1alpha1PublicClient is used to interact with features provided by the v1alpha1 group.
 type V1alpha1PublicClient struct {
 	restClient rest.Interface
+}
+
+func (c *V1alpha1PublicClient) AWSAccountAssociations() AWSAccountAssociationInterface {
+	return newAWSAccountAssociations(c)
 }
 
 func (c *V1alpha1PublicClient) AccountFeatureGates() AccountFeatureGateInterface {
@@ -61,8 +66,8 @@ func (c *V1alpha1PublicClient) OidcConfigs() OidcConfigInterface {
 	return newOidcConfigs(c)
 }
 
-func (c *V1alpha1PublicClient) OperatorRoleDiscoveries() OperatorRoleDiscoveryInterface {
-	return newOperatorRoleDiscoveries(c)
+func (c *V1alpha1PublicClient) RoleDiscoveries() RoleDiscoveryInterface {
+	return newRoleDiscoveries(c)
 }
 
 // NewForConfig creates a new V1alpha1PublicClient for the given config.

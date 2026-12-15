@@ -21,21 +21,37 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+
 	"time"
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
 	"k8s.io/client-go/rest"
 
 	v1alpha1 "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
 	typedclient "github.com/openshift-online/rosa-seaplane-api/clientset/generated/typed/v1alpha1/public"
 )
 
+// AWSAccountAssociationInterface is the platform-scoped client for AWSAccountAssociation resources.
+// Only operations and options supported by the Seaplane platform API are exposed.
+// The platform API does not support Kubernetes watch streams.
+type AWSAccountAssociationInterface interface {
+	Create(ctx context.Context, obj *v1alpha1.AWSAccountAssociation, opts CreateOptions) (*v1alpha1.AWSAccountAssociation, error)
+}
+
+type aWSAccountAssociationClient struct {
+	inner typedclient.AWSAccountAssociationInterface
+}
+
+func (c *aWSAccountAssociationClient) Create(ctx context.Context, obj *v1alpha1.AWSAccountAssociation, opts CreateOptions) (*v1alpha1.AWSAccountAssociation, error) {
+	return c.inner.Create(ctx, obj, metav1.CreateOptions{})
+}
+
 // AccountFeatureGateInterface is the platform-scoped client for AccountFeatureGate resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
-// Watch is intentionally absent — the platform API does not support the Kubernetes
-// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+// The platform API does not support Kubernetes watch streams.
 type AccountFeatureGateInterface interface {
 	Create(ctx context.Context, obj *v1alpha1.AccountFeatureGate, opts CreateOptions) (*v1alpha1.AccountFeatureGate, error)
 	Update(ctx context.Context, obj *v1alpha1.AccountFeatureGate, opts UpdateOptions) (*v1alpha1.AccountFeatureGate, error)
@@ -125,8 +141,7 @@ func (c *accountFeatureGateClient) WaitUntil(ctx context.Context, id string, con
 
 // ClusterInterface is the platform-scoped client for Cluster resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
-// Watch is intentionally absent — the platform API does not support the Kubernetes
-// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+// The platform API does not support Kubernetes watch streams.
 type ClusterInterface interface {
 	Create(ctx context.Context, obj *v1alpha1.Cluster, opts CreateOptions) (*v1alpha1.Cluster, error)
 	Update(ctx context.Context, obj *v1alpha1.Cluster, opts UpdateOptions) (*v1alpha1.Cluster, error)
@@ -216,8 +231,7 @@ func (c *clusterClient) WaitUntil(ctx context.Context, id string, condition func
 
 // DNSReservationInterface is the platform-scoped client for DNSReservation resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
-// Watch is intentionally absent — the platform API does not support the Kubernetes
-// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+// The platform API does not support Kubernetes watch streams.
 type DNSReservationInterface interface {
 	Create(ctx context.Context, obj *v1alpha1.DNSReservation, opts CreateOptions) (*v1alpha1.DNSReservation, error)
 	Update(ctx context.Context, obj *v1alpha1.DNSReservation, opts UpdateOptions) (*v1alpha1.DNSReservation, error)
@@ -307,15 +321,14 @@ func (c *dNSReservationClient) WaitUntil(ctx context.Context, id string, conditi
 
 // NodePoolListOptions adds a parent-UID filter for NodePool resources.
 type NodePoolListOptions struct {
-	Limit  int64
-	Offset int64
+	Limit      int64
+	Offset     int64
 	ClusterUID string
 }
 
 // NodePoolInterface is the platform-scoped client for NodePool resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
-// Watch is intentionally absent — the platform API does not support the Kubernetes
-// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+// The platform API does not support Kubernetes watch streams.
 type NodePoolInterface interface {
 	Create(ctx context.Context, obj *v1alpha1.NodePool, opts CreateOptions) (*v1alpha1.NodePool, error)
 	Update(ctx context.Context, obj *v1alpha1.NodePool, opts UpdateOptions) (*v1alpha1.NodePool, error)
@@ -408,8 +421,7 @@ func (c *nodePoolClient) WaitUntil(ctx context.Context, id string, condition fun
 
 // OidcConfigInterface is the platform-scoped client for OidcConfig resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
-// Watch is intentionally absent — the platform API does not support the Kubernetes
-// watch stream protocol; use WaitUntil for polling-based synchronization instead.
+// The platform API does not support Kubernetes watch streams.
 type OidcConfigInterface interface {
 	Create(ctx context.Context, obj *v1alpha1.OidcConfig, opts CreateOptions) (*v1alpha1.OidcConfig, error)
 	Update(ctx context.Context, obj *v1alpha1.OidcConfig, opts UpdateOptions) (*v1alpha1.OidcConfig, error)
@@ -497,35 +509,18 @@ func (c *oidcConfigClient) WaitUntil(ctx context.Context, id string, condition f
 	}
 }
 
-// OperatorRoleDiscoveryInterface is the platform-scoped client for OperatorRoleDiscovery resources.
+// RoleDiscoveryInterface is the platform-scoped client for RoleDiscovery resources.
 // Only operations and options supported by the Seaplane platform API are exposed.
-// Watch is intentionally absent — the platform API does not support the Kubernetes
-// watch stream protocol; use WaitUntil for polling-based synchronization instead.
-type OperatorRoleDiscoveryInterface interface {
-	Create(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts CreateOptions) (*v1alpha1.OperatorRoleDiscovery, error)
-	Update(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts UpdateOptions) (*v1alpha1.OperatorRoleDiscovery, error)
-	Delete(ctx context.Context, name string, opts DeleteOptions) error
-	Get(ctx context.Context, name string, opts GetOptions) (*v1alpha1.OperatorRoleDiscovery, error)
-	List(ctx context.Context, opts ListOptions) (*v1alpha1.OperatorRoleDiscoveryList, error)
-	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts PatchOptions) (*v1alpha1.OperatorRoleDiscovery, error)
-	// WaitUntil polls until condition(obj) returns true, the resource is absent
-	// (condition is called with nil), or the timeout elapses.
-	WaitUntil(ctx context.Context, id string, condition func(*v1alpha1.OperatorRoleDiscovery) bool, interval, timeout time.Duration) error
+// The platform API does not support Kubernetes watch streams.
+type RoleDiscoveryInterface interface {
+	List(ctx context.Context, opts ListOptions) (*v1alpha1.RoleDiscoveryList, error)
 }
 
-type operatorRoleDiscoveryClient struct {
-	inner typedclient.OperatorRoleDiscoveryInterface
+type roleDiscoveryClient struct {
+	inner typedclient.RoleDiscoveryInterface
 }
 
-func (c *operatorRoleDiscoveryClient) Create(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts CreateOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
-	return c.inner.Create(ctx, obj, metav1.CreateOptions{})
-}
-
-func (c *operatorRoleDiscoveryClient) Get(ctx context.Context, name string, opts GetOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
-	return c.inner.Get(ctx, name, metav1.GetOptions{})
-}
-
-func (c *operatorRoleDiscoveryClient) List(ctx context.Context, opts ListOptions) (*v1alpha1.OperatorRoleDiscoveryList, error) {
+func (c *roleDiscoveryClient) List(ctx context.Context, opts ListOptions) (*v1alpha1.RoleDiscoveryList, error) {
 	if opts.Limit < 0 || opts.Limit > 100 {
 		return nil, fmt.Errorf("List: Limit must be between 0 and 100, got %d", opts.Limit)
 	}
@@ -539,64 +534,16 @@ func (c *operatorRoleDiscoveryClient) List(ctx context.Context, opts ListOptions
 	return c.inner.List(ctx, mo)
 }
 
-func (c *operatorRoleDiscoveryClient) Update(ctx context.Context, obj *v1alpha1.OperatorRoleDiscovery, opts UpdateOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
-	return c.inner.Update(ctx, obj, metav1.UpdateOptions{})
-}
-
-func (c *operatorRoleDiscoveryClient) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts PatchOptions) (*v1alpha1.OperatorRoleDiscovery, error) {
-	return c.inner.Patch(ctx, name, pt, data, metav1.PatchOptions{})
-}
-
-func (c *operatorRoleDiscoveryClient) Delete(ctx context.Context, name string, opts DeleteOptions) error {
-	return c.inner.Delete(ctx, name, metav1.DeleteOptions{})
-}
-
-func (c *operatorRoleDiscoveryClient) WaitUntil(ctx context.Context, id string, condition func(*v1alpha1.OperatorRoleDiscovery) bool, interval, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	poll := func() (bool, error) {
-		obj, err := c.inner.Get(ctx, id, metav1.GetOptions{})
-		if err != nil {
-			if k8serrors.IsNotFound(err) {
-				return condition(nil), nil
-			}
-			// Transient server-side errors are retried; only client errors are fatal.
-			if k8serrors.IsServiceUnavailable(err) || k8serrors.IsServerTimeout(err) || k8serrors.IsInternalError(err) {
-				return false, nil
-			}
-			return false, err
-		}
-		return condition(obj), nil
-	}
-	if interval <= 0 {
-		return fmt.Errorf("WaitUntil: interval must be positive, got %v", interval)
-	}
-	if done, err := poll(); err != nil || done {
-		return err
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-			if done, err := poll(); err != nil || done {
-				return err
-			}
-		}
-	}
-}
-
 // V1alpha1PublicInterface is the platform-scoped typed client for the seaplane.io/v1alpha1 group.
 type V1alpha1PublicInterface interface {
 	RESTClient() rest.Interface
+	AWSAccountAssociations() AWSAccountAssociationInterface
 	AccountFeatureGates() AccountFeatureGateInterface
 	Clusters() ClusterInterface
 	DNSReservations() DNSReservationInterface
 	NodePools() NodePoolInterface
 	OidcConfigs() OidcConfigInterface
-	OperatorRoleDiscoveries() OperatorRoleDiscoveryInterface
+	RoleDiscoveries() RoleDiscoveryInterface
 }
 
 type wrappedV1alpha1 struct {
@@ -615,8 +562,13 @@ func (w *wrappedV1alpha1) RESTClient() rest.Interface {
 // ResourcePathRewrites maps generated client resource names to nested API paths.
 func ResourcePathRewrites() map[string]string {
 	return map[string]string{
-		"operator_role_discovery": "seaplane_discovery/role_policy_mapping",
+		"aws-probe-role-association": "cloud_discovery/aws-probe-role-association",
+		"role_discovery":             "seaplane_discovery/role_policy_mapping",
 	}
+}
+
+func (w *wrappedV1alpha1) AWSAccountAssociations() AWSAccountAssociationInterface {
+	return &aWSAccountAssociationClient{inner: w.inner.AWSAccountAssociations()}
 }
 
 func (w *wrappedV1alpha1) AccountFeatureGates() AccountFeatureGateInterface {
@@ -639,6 +591,6 @@ func (w *wrappedV1alpha1) OidcConfigs() OidcConfigInterface {
 	return &oidcConfigClient{inner: w.inner.OidcConfigs()}
 }
 
-func (w *wrappedV1alpha1) OperatorRoleDiscoveries() OperatorRoleDiscoveryInterface {
-	return &operatorRoleDiscoveryClient{inner: w.inner.OperatorRoleDiscoveries()}
+func (w *wrappedV1alpha1) RoleDiscoveries() RoleDiscoveryInterface {
+	return &roleDiscoveryClient{inner: w.inner.RoleDiscoveries()}
 }

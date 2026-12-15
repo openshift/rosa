@@ -5,6 +5,7 @@ package rosacli
 
 import (
 	"bytes"
+	"os"
 )
 
 type ImageMirrorService interface {
@@ -18,7 +19,8 @@ type ImageMirrorService interface {
 type imageMirrorService struct {
 	ResourcesService
 
-	imageMirror map[string][]string
+	imageMirror         map[string][]string
+	platformAPIEndpoint string
 }
 
 // Struct for the 'rosa list image-mirror' output for hosted-cp clusters
@@ -32,31 +34,46 @@ type ImageMirrorList struct {
 	ImageMirrors []*ImageMirror `json:"ImageMirrors,omitempty"`
 }
 
+// withPlatformAPIEndpoint routes the rosa subprocess to the Platform API when
+// SEAPLANE_URL is set, so focused E2E runs do not depend on saved CLI config.
+func (i *imageMirrorService) withPlatformAPIEndpoint(flags ...string) []string {
+	commandFlags := append([]string(nil), flags...)
+	if i.platformAPIEndpoint == "" {
+		return commandFlags
+	}
+	for _, flag := range commandFlags {
+		if flag == "--seaplane-url" || flag == "-seaplane-url" {
+			return commandFlags
+		}
+	}
+	return append(commandFlags, "--seaplane-url", i.platformAPIEndpoint)
+}
+
 func (i *imageMirrorService) CreateImageMirror(flags ...string) (bytes.Buffer, error) {
 	return i.client.Runner.
 		Cmd("create", "image-mirror").
-		CmdFlags(flags...).
+		CmdFlags(i.withPlatformAPIEndpoint(flags...)...).
 		Run()
 }
 
 func (i *imageMirrorService) DeleteImageMirror(flags ...string) (bytes.Buffer, error) {
 	return i.client.Runner.
 		Cmd("delete", "image-mirror").
-		CmdFlags(flags...).
+		CmdFlags(i.withPlatformAPIEndpoint(flags...)...).
 		Run()
 }
 
 func (i *imageMirrorService) ListImageMirror(flags ...string) (bytes.Buffer, error) {
 	return i.client.Runner.
 		Cmd("list", "image-mirror").
-		CmdFlags(flags...).
+		CmdFlags(i.withPlatformAPIEndpoint(flags...)...).
 		Run()
 }
 
 func (i *imageMirrorService) EditImageMirror(flags ...string) (bytes.Buffer, error) {
 	return i.client.Runner.
 		Cmd("edit", "image-mirror").
-		CmdFlags(flags...).
+		CmdFlags(i.withPlatformAPIEndpoint(flags...)...).
 		Run()
 }
 
@@ -65,7 +82,8 @@ func NewImageMirrorService(client *Client) ImageMirrorService {
 		ResourcesService: ResourcesService{
 			client: client,
 		},
-		imageMirror: make(map[string][]string),
+		imageMirror:         make(map[string][]string),
+		platformAPIEndpoint: os.Getenv("SEAPLANE_URL"),
 	}
 }
 

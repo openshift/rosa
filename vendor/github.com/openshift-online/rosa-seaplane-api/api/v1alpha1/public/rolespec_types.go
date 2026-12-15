@@ -2,12 +2,10 @@
 
 package public
 
-// OperatorRoleSpec defines a single operator role (or worker instance role)
-// that clients create for a Seaplane HCP cluster. This is the canonical
-// definition served by the discovery endpoint — not a per-store customer
-// resource. The permission content is AWS-managed (ROSA* policies); the
-// endpoint serves ARN references and trust subjects only.
-type OperatorRoleSpec struct {
+// RoleSpec defines a role that clients create for a Seaplane HCP cluster.
+// Operator and worker role entries describe AWS-managed policies and trust
+// subjects. The installer-role entry carries account-specific setup.
+type RoleSpec struct {
 	// Name is the role name suffix appended to the user-chosen prefix,
 	// e.g. "<prefix>-ingress".
 	// +required
@@ -24,8 +22,11 @@ type OperatorRoleSpec struct {
 	// Description is a human-readable summary of the role's purpose.
 	// +optional
 	Description string `json:"description,omitempty"`
-	// Kind identifies the role kind: OperatorRole (OIDC web-identity trust)
-	// or WorkerRole (EC2 trust, instance profile created alongside).
+	// Kind identifies the role's purpose.
 	// +required
-	Kind OperatorRoleKind `json:"kind"`
+	Kind RoleKind `json:"kind"`
+	// InstallerRole contains the approved setup for an installer-role entry.
+	// It is omitted from all other role kinds.
+	// +optional
+	InstallerRole *InstallerRoleConfiguration `json:"installerRole,omitempty"`
 }

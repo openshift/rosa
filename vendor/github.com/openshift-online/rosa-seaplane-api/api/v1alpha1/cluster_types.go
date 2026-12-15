@@ -182,6 +182,11 @@ type ClusterStatus struct {
 	// Empty when not yet reserved. Set by the operator when the DNSReservation is created or claimed.
 	// +optional
 	BaseDomain string `json:"baseDomain,omitempty"`
+
+	// Preflight summarizes the latest checks performed before the operator
+	// renders HyperShift resources.
+	// +optional
+	Preflight *PreflightStatus `json:"preflight,omitempty"`
 }
 
 // PlacementReference identifies the management cluster assignment.

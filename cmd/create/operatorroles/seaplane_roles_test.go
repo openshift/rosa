@@ -12,6 +12,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	public "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
+	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 
 	"github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/rosa"
@@ -25,40 +26,84 @@ func TestWorkerTrustPolicyParses(t *testing.T) {
 	}
 }
 
-func TestFetchOperatorRolesFromDiscoveryRequiresClient(t *testing.T) {
-	if _, err := fetchOperatorRolesFromDiscovery(rosa.NewRuntime()); err == nil {
-		t.Fatal("expected error when SeaplaneClient is nil")
-	}
-}
+var _ = Describe("fetchOperatorRolesFromDiscovery", func() {
+	It("requires a Platform API client", func() {
+		_, err := fetchOperatorRolesFromDiscovery(rosa.NewRuntime())
+		Expect(err).To(MatchError(ContainSubstring("seaplane client not initialized")))
+	})
 
-func TestFetchOperatorRolesFromDiscovery(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	mockSeaplane := mocks.NewMockInterface(ctrl)
-	mockPlatform := mocks.NewMockV1alpha1PublicInterface(ctrl)
-	mockDiscovery := mocks.NewMockOperatorRoleDiscoveryInterface(ctrl)
-	mockSeaplane.EXPECT().SeaplaneV1alpha1().Return(mockPlatform).AnyTimes()
-	mockPlatform.EXPECT().OperatorRoleDiscoveries().Return(mockDiscovery).AnyTimes()
-	discovery := &public.OperatorRoleDiscovery{
-		Spec: public.OperatorRoleDiscoverySpec{
-			Version: "0.1.0",
-			Roles: []public.OperatorRoleSpec{
-				{Name: "ingress", ServiceAccounts: []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"}, ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"}},
-				{Name: "ROSA-Worker-Role", ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAWorkerInstancePolicy"}, Kind: public.OperatorRoleKindWorker},
-			},
-		},
-	}
-	mockDiscovery.EXPECT().Get(gomock.Any(), "operator-roles", gomock.Any()).Return(discovery, nil)
-	r := rosa.NewRuntime()
-	r.SeaplaneClient = mockSeaplane
-	roles, err := fetchOperatorRolesFromDiscovery(r)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(roles) != 2 || roles[0].Name != "ingress" || !roles[1].IsWorkerRole {
-		t.Fatalf("unexpected roles: %#v", roles)
-	}
-}
+	Context("with a Platform API client", func() {
+		var runtime *rosa.Runtime
+		var discovery *mocks.MockRoleDiscoveryInterface
+
+		BeforeEach(func() {
+			ctrl := gomock.NewController(GinkgoT())
+			mockSeaplane := mocks.NewMockInterface(ctrl)
+			mockPlatform := mocks.NewMockV1alpha1PublicInterface(ctrl)
+			discovery = mocks.NewMockRoleDiscoveryInterface(ctrl)
+			mockSeaplane.EXPECT().SeaplaneV1alpha1().Return(mockPlatform)
+			mockPlatform.EXPECT().RoleDiscoveries().Return(discovery)
+			runtime = rosa.NewRuntime()
+			runtime.SeaplaneClient = mockSeaplane
+		})
+
+		It("maps operator and worker definitions in order and skips the installer role", func() {
+			ingress := public.RoleSpec{
+				Name:              "ingress",
+				ServiceAccounts:   []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"},
+				ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"},
+				Description:       "Manages load balancers for OpenShift routes",
+				Kind:              public.RoleKindOperatorRole,
+			}
+			worker := public.RoleSpec{
+				Name:              "ROSA-Worker-Role",
+				ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAWorkerInstancePolicy"},
+				Kind:              public.RoleKindWorker,
+			}
+			discovery.EXPECT().List(gomock.Any(), platform.ListOptions{}).Return(&public.RoleDiscoveryList{
+				Items: []public.RoleDiscovery{{Spec: public.RoleDiscoverySpec{
+					Version: "0.2.0",
+					Roles:   []public.RoleSpec{ingress, {Name: "Installer-Role", Kind: public.RoleKindInstaller}, worker},
+				}}},
+			}, nil)
+
+			roles, err := fetchOperatorRolesFromDiscovery(runtime)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(roles).To(Equal([]operatorRoleSpec{
+				{
+					Name:              ingress.Name,
+					ServiceAccounts:   ingress.ServiceAccounts,
+					ManagedPolicyArns: ingress.ManagedPolicyArns,
+					Description:       ingress.Description,
+				},
+				{
+					Name:              worker.Name,
+					ManagedPolicyArns: worker.ManagedPolicyArns,
+					IsWorkerRole:      true,
+				},
+			}))
+		})
+
+		It("rejects an empty discovery list", func() {
+			discovery.EXPECT().List(gomock.Any(), platform.ListOptions{}).Return(&public.RoleDiscoveryList{}, nil)
+
+			_, err := fetchOperatorRolesFromDiscovery(runtime)
+			Expect(err).To(MatchError("expected one role discovery from platform, got 0"))
+		})
+
+		It("rejects a discovery with only an installer role", func() {
+			discovery.EXPECT().List(gomock.Any(), platform.ListOptions{}).Return(&public.RoleDiscoveryList{
+				Items: []public.RoleDiscovery{{Spec: public.RoleDiscoverySpec{
+					Version: "0.2.0",
+					Roles:   []public.RoleSpec{{Name: "Installer-Role", Kind: public.RoleKindInstaller}},
+				}}},
+			}, nil)
+
+			_, err := fetchOperatorRolesFromDiscovery(runtime)
+			Expect(err).To(MatchError(ContainSubstring("operator role discovery returned no roles (version 0.2.0)")))
+		})
+	})
+})
 
 var _ = Describe("oidcIssuerDomainFromUrl", func() {
 	It("derives host and path from a CloudFront issuer with a path", func() {

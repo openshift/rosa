@@ -2,15 +2,15 @@
 
 package public
 
-// OperatorRoleDiscoverySpec is the spec of the discovery object. It carries
-// the versioned definition set for rosa/tf/capa clients behind Cedar.
-type OperatorRoleDiscoverySpec struct {
+// RoleDiscoverySpec is the spec of the discovery object. It carries the
+// versioned role definitions for rosa/tf/capa clients behind Cedar.
+type RoleDiscoverySpec struct {
 	// Version is the semver revision of the definition set served by this
 	// deployment (e.g. "0.3.1"). Clients use it for drift detection
 	// (definition_version tag) and to decide whether to reconcile.
 	// +required
 	Version string `json:"version"`
-	// Roles is the ordered list of operator role definitions.
+	// Roles is the ordered list of role definitions available to clients.
 	// +required
-	Roles []OperatorRoleSpec `json:"roles"`
+	Roles []RoleSpec `json:"roles"`
 }

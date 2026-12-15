@@ -77,18 +77,6 @@ const (
 	OidcConfigPhaseError   OidcConfigPhase = "Error"
 )
 
-// OperatorRoleKind distinguishes the role types clients create for a
-// Seaplane HCP cluster. OperatorRole entries carry OIDC trust subjects
-// (web-identity); WorkerRole is the worker node instance role, trusted by
-// EC2 and paired with an instance profile.
-// +kubebuilder:validation:Enum=OperatorRole;WorkerRole
-type OperatorRoleKind string
-
-const (
-	OperatorRoleKindOperatorRole OperatorRoleKind = "OperatorRole"
-	OperatorRoleKindWorker       OperatorRoleKind = "WorkerRole"
-)
-
 // PlacementPhase represents the lifecycle phase of a Placement.
 // +kubebuilder:validation:Enum=Pending;Bound
 type PlacementPhase string
@@ -96,6 +84,18 @@ type PlacementPhase string
 const (
 	PlacementPhasePending PlacementPhase = "Pending"
 	PlacementPhaseBound   PlacementPhase = "Bound"
+)
+
+// RoleKind distinguishes the role types clients create for a Seaplane HCP
+// cluster. OperatorRole entries carry OIDC trust subjects (web-identity);
+// WorkerRole is trusted by EC2, while InstallerRole carries account setup.
+// +kubebuilder:validation:Enum=OperatorRole;WorkerRole;InstallerRole
+type RoleKind string
+
+const (
+	RoleKindOperatorRole RoleKind = "OperatorRole"
+	RoleKindWorker       RoleKind = "WorkerRole"
+	RoleKindInstaller    RoleKind = "InstallerRole"
 )
 
 // ScheduleUpgradeType indicates the type of schedule for the control plane upgrade.

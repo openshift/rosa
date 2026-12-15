@@ -54,7 +54,7 @@ func NewEditImageMirrorCommand() *cobra.Command {
 		Aliases: aliases,
 		Example: example,
 		Args:    cobra.MaximumNArgs(1),
-		Run:     rosa.DefaultRunner(rosa.RuntimeWithOCM(), EditImageMirrorRunner(options)),
+		Run:     dispatch(options),
 	}
 
 	flags := cmd.Flags()

@@ -6,9 +6,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// OperatorRoleDiscoveryStatus is reserved for future validation conditions.
+// RoleDiscoveryStatus is reserved for future validation conditions.
 // Currently always empty; kept for kube-like shape and future drift signals.
-type OperatorRoleDiscoveryStatus struct {
+type RoleDiscoveryStatus struct {
 	// Conditions represent the latest validation state of the discovery data.
 	// +listType=map
 	// +listMapKey=type
