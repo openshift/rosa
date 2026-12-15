@@ -426,6 +426,101 @@ func TestLimitedSupport_OnlyEOL_StillEligible(t *testing.T) {
 	}
 }
 
+// VERSION_EOL: cluster version has passed its OCM EndOfLifeTimestamp → warning, still eligible.
+func TestVersionEOL(t *testing.T) {
+	pastEOL := time.Now().UTC().AddDate(0, 0, -1)
+	v := cmv1.NewVersion().
+		ID("openshift-v4.13.55").
+		ChannelGroup("stable").
+		AvailableUpgrades("4.14.1").
+		EndOfLifeTimestamp(pastEOL)
+	cluster := mustBuildCluster(
+		cmv1.NewCluster().
+			ID("test-cluster-id").
+			Name("test-cluster").
+			State(cmv1.ClusterStateReady).
+			OpenshiftVersion("4.13.55").
+			Version(v).
+			Region(cmv1.NewCloudRegion().ID("us-east-1")).
+			Hypershift(cmv1.NewHypershift().Enabled(false)).
+			CreationTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+	)
+
+	result, err := CheckAll(&mockOCMClient{}, cluster, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNoBlockers(t, result)
+	if !result.Eligible {
+		t.Error("expected eligible — VERSION_EOL is a warning, not a blocker")
+	}
+	assertFinding(t, result, ReasonVersionEOL, SeverityWarning)
+}
+
+// VERSION_APPROACHING_EOL: EOL within eolWarningDays → warning, still eligible.
+func TestVersionApproachingEOL(t *testing.T) {
+	soonEOL := time.Now().UTC().AddDate(0, 0, eolWarningDays-1)
+	v := cmv1.NewVersion().
+		ID("openshift-v4.20.49").
+		ChannelGroup("stable").
+		AvailableUpgrades("4.21.1").
+		EndOfLifeTimestamp(soonEOL)
+	cluster := mustBuildCluster(
+		cmv1.NewCluster().
+			ID("test-cluster-id").
+			Name("test-cluster").
+			State(cmv1.ClusterStateReady).
+			OpenshiftVersion("4.20.49").
+			Version(v).
+			Region(cmv1.NewCloudRegion().ID("us-east-1")).
+			Hypershift(cmv1.NewHypershift().Enabled(false)).
+			CreationTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+	)
+
+	result, err := CheckAll(&mockOCMClient{}, cluster, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNoBlockers(t, result)
+	if !result.Eligible {
+		t.Error("expected eligible — VERSION_APPROACHING_EOL is a warning, not a blocker")
+	}
+	assertFinding(t, result, ReasonVersionApproachingEOL, SeverityWarning)
+}
+
+// No EOL finding when EOL is well in the future (beyond eolWarningDays).
+func TestVersionEOL_NotTriggeredWhenFarOff(t *testing.T) {
+	futureEOL := time.Now().UTC().AddDate(0, 0, eolWarningDays+10)
+	v := cmv1.NewVersion().
+		ID("openshift-v4.22.25").
+		ChannelGroup("stable").
+		EndOfLifeTimestamp(futureEOL)
+	cluster := mustBuildCluster(
+		cmv1.NewCluster().
+			ID("test-cluster-id").
+			Name("test-cluster").
+			State(cmv1.ClusterStateReady).
+			OpenshiftVersion("4.22.25").
+			Version(v).
+			Region(cmv1.NewCloudRegion().ID("us-east-1")).
+			Hypershift(cmv1.NewHypershift().Enabled(false)).
+			CreationTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+	)
+
+	result, err := CheckAll(&mockOCMClient{}, cluster, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, f := range result.Findings {
+		if f.ReasonCode == ReasonVersionEOL || f.ReasonCode == ReasonVersionApproachingEOL {
+			t.Errorf("unexpected EOL finding when EOL is %d+ days away", eolWarningDays+10)
+		}
+	}
+}
+
 // =============================================================================
 // CATEGORY C: RBAC/permission drift
 // =============================================================================

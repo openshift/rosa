@@ -70,6 +70,10 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 		return result, err
 	}
 
+	if err := checkVersionEOL(result, cluster); err != nil {
+		return result, err
+	}
+
 	if err := checkLimitedSupport(result, ocmClient, cluster); err != nil {
 		return result, err
 	}
@@ -103,6 +107,52 @@ func checkClusterState(result *Result, cluster *cmv1.Cluster) error {
 			Action:     "Wait for the cluster to reach 'ready' state, or contact support if it is stuck.",
 		})
 	}
+	return nil
+}
+
+const eolWarningDays = 60
+
+// checkVersionEOL warns if the cluster's current version has passed or is approaching end of life,
+// using the OCM-provided EndOfLifeTimestamp on the cluster's version object.
+// These are warnings, not blockers — the fix in both cases is to upgrade.
+func checkVersionEOL(result *Result, cluster *cmv1.Cluster) error {
+	v := cluster.Version()
+	if v == nil {
+		return nil
+	}
+	eol, ok := v.GetEndOfLifeTimestamp()
+	if !ok || eol.IsZero() {
+		return nil
+	}
+
+	now := time.Now().UTC()
+	if now.After(eol) {
+		result.AddFinding(Finding{
+			Severity:   SeverityWarning,
+			ReasonCode: ReasonVersionEOL,
+			Owner:      OwnerCustomer,
+			Summary:    fmt.Sprintf("Cluster version %s has reached end of life (%s)", cluster.OpenshiftVersion(), eol.Format("2006-01-02")),
+			Detail: fmt.Sprintf("Version %s reached end of life on %s and is no longer receiving updates. "+
+				"The cluster may also have Limited Support applied.", cluster.OpenshiftVersion(), eol.Format("2006-01-02")),
+			Action: "Schedule an upgrade to a supported version as soon as possible.",
+		})
+		return nil
+	}
+
+	daysUntilEOL := int(eol.Sub(now).Hours() / 24)
+	if daysUntilEOL <= eolWarningDays {
+		result.AddFinding(Finding{
+			Severity:   SeverityWarning,
+			ReasonCode: ReasonVersionApproachingEOL,
+			Owner:      OwnerCustomer,
+			Summary: fmt.Sprintf("Cluster version %s reaches end of life in %d day(s) (%s)",
+				cluster.OpenshiftVersion(), daysUntilEOL, eol.Format("2006-01-02")),
+			Detail: fmt.Sprintf("Version %s will reach end of life on %s. "+
+				"After that date the cluster may enter Limited Support.", cluster.OpenshiftVersion(), eol.Format("2006-01-02")),
+			Action: "Schedule an upgrade to a supported version before the end-of-life date.",
+		})
+	}
+
 	return nil
 }
 
