@@ -117,35 +117,175 @@ if ! command -v jq >/dev/null; then
 	exit 1
 fi
 
-load_ignored_list() {
+# Emits one "id|module|mode" record per ignore entry. An entry without a mode
+# key applies to both scans and is emitted with the "any" sentinel.
+#
+# The awk fallback is not a YAML parser. It is the parser CI actually uses,
+# because the presubmit image installs jq but not yq, so it refuses anything
+# outside the simple block style this file uses rather than guessing. Guessing
+# is unsafe in one specific direction: an unseen "mode" key defaults to the
+# widest value, which would silently re-widen a scan-scoped exception.
+load_raw_ignored_list() {
+	local yq_output yq_stderr
 	if command -v yq >/dev/null 2>&1; then
-		yq -r '.ignored_vulnerabilities[]? | "\(.id)|\(.module)"' "$CONFIG_FILE" 2>/dev/null || true
-		return
+		yq_stderr=$(mktemp)
+		# shellcheck disable=SC2064
+		trap "rm -f '$yq_stderr'" RETURN
+
+		# Concatenation rather than string interpolation around the
+		# alternative operator: mikefarah yq rejects "\(.mode // "any")".
+		# ".module // """ keeps an entry missing module visible as an
+		# empty field instead of making mikefarah yq drop the record.
+		if yq_output=$(yq -r '.ignored_vulnerabilities[]? | .id + "|" + (.module // "") + "|" + (.mode // "any")' "$CONFIG_FILE" 2>"$yq_stderr"); then
+			if [[ -n "$yq_output" ]]; then
+				printf '%s\n' "$yq_output"
+			fi
+			return 0
+		fi
+		# Diagnostics go to stderr: this function's stdout is the parsed
+		# record stream, so a log line there would be read back as data.
+		log_info "yq failed to parse $CONFIG_FILE; falling back to awk: $(tr '\n' ' ' <"$yq_stderr")" >&2
+	else
+		log_info "yq not found; parsing $CONFIG_FILE with awk fallback" >&2
 	fi
 
-	log_info "yq not found; parsing $CONFIG_FILE with awk fallback"
-
+	# Keys may appear in any order, so a record is flushed at the next entry
+	# boundary ("- id:") or at EOF, never at a fixed key.
 	awk '
+		function fail(message) {
+			printf("%s (line %d): %s\n", FILENAME, FNR, message) > "/dev/stderr"
+			failed = 1
+			exit 1
+		}
 		function trim(value) {
+			sub(/\r$/, "", value)
 			gsub(/^[ \t]+|[ \t]+$/, "", value)
 			gsub(/^"|"$/, "", value)
+			gsub(/^\x27|\x27$/, "", value)
 			return value
 		}
-		/^[ \t]*-[ \t]*id:/ {
-			sub(/^[ \t]*-[ \t]*id:[ \t]*/, "")
-			id = trim($0)
-			next
-		}
-		/^[ \t]*module:/ {
-			sub(/^[ \t]*module:[ \t]*/, "")
-			module = trim($0)
+		function flush() {
 			if (id != "") {
-				print id "|" module
-				id = ""
+				print id "|" module "|" (mode == "" ? "any" : mode)
+			}
+			id = ""
+			module = ""
+			mode = ""
+		}
+		/^ignored_vulnerabilities[ \t]*:/ { in_entries = 1; next }
+		# A non-indented, non-comment line ends the block.
+		in_entries && /^[^ \t#]/ { flush(); in_entries = 0; next }
+		!in_entries { next }
+		/^[ \t]*#/ { next }
+		/^[ \t]*$/ { next }
+		# A block scalar would continue over lines this parser cannot
+		# attribute to a key, so refuse rather than mis-attribute them.
+		/^[ \t]*-?[ \t]*[A-Za-z_][A-Za-z0-9_-]*[ \t]*:[ \t]*[|>]/ {
+			fail("block scalars are not supported by the awk fallback; install yq")
+		}
+		/^[ \t]*-[ \t]*id[ \t]*:/ {
+			flush()
+			sub(/^[ \t]*-[ \t]*id[ \t]*:[ \t]*/, "")
+			id = trim($0)
+			if (id == "") {
+				fail("entry has an empty id")
 			}
 			next
 		}
+		/^[ \t]*module[ \t]*:/ {
+			sub(/^[ \t]*module[ \t]*:[ \t]*/, "")
+			module = trim($0)
+			next
+		}
+		/^[ \t]*mode[ \t]*:/ {
+			sub(/^[ \t]*mode[ \t]*:[ \t]*/, "")
+			mode = trim($0)
+			next
+		}
+		/^[ \t]*reason[ \t]*:/ { next }
+		# Anything else inside the block is a key this parser does not
+		# model. Skipping it could drop a "mode" variant and silently
+		# widen an exception, so stop instead.
+		{
+			fail("unsupported line for the awk fallback; install yq")
+		}
+		END {
+			if (!failed) {
+				flush()
+			}
+		}
 	' "$CONFIG_FILE"
+}
+
+# Populates IGNORED_ENTRIES with validated "id|module|mode" records. Validation
+# runs once at startup rather than lazily, so a malformed ignore file fails even
+# when a scan reports no findings.
+IGNORED_ENTRIES=()
+init_ignored_entries() {
+	local entry entry_id entry_module entry_mode raw
+	local -a records=()
+
+	# A temp file rather than process substitution: the latter discards the
+	# producer's exit status, so a parse failure would look like an empty
+	# ignore list.
+	raw=$(mktemp)
+	# shellcheck disable=SC2064
+	trap "rm -f '$raw'" RETURN
+
+	if ! load_raw_ignored_list >"$raw"; then
+		log_error "failed to parse $CONFIG_FILE"
+		return 1
+	fi
+
+	while IFS= read -r entry; do
+		[[ -z "$entry" ]] && continue
+
+		entry_id="${entry%%|*}"
+		entry_mode="${entry##*|}"
+		entry_module="${entry#*|}"
+		entry_module="${entry_module%|*}"
+
+		if [[ -z "$entry_id" || -z "$entry_module" ]]; then
+			log_error "entry '${entry}' in $CONFIG_FILE is missing an id or module"
+			return 1
+		fi
+
+		case "$entry_mode" in
+		any | source | binary) ;;
+		*)
+			log_error "invalid mode '${entry_mode}' for ${entry_id} in $CONFIG_FILE (expected source, binary, or no mode)"
+			return 1
+			;;
+		esac
+
+		records+=("$entry")
+	done <"$raw"
+
+	IGNORED_ENTRIES=()
+	if [[ ${#records[@]} -gt 0 ]]; then
+		IGNORED_ENTRIES=("${records[@]}")
+	fi
+
+	return 0
+}
+
+# Emits "id|module" for the entries that apply to the current scan mode, so an
+# entry scoped to the other scan neither suppresses a finding nor is treated as
+# stale there.
+load_ignored_list() {
+	local entry entry_mode
+	local -a applicable=()
+
+	for entry in ${IGNORED_ENTRIES+"${IGNORED_ENTRIES[@]}"}; do
+		entry_mode="${entry##*|}"
+		if [[ "$entry_mode" == "any" || "$entry_mode" == "$MODE" ]]; then
+			applicable+=("${entry%|*}")
+		fi
+	done
+
+	if [[ ${#applicable[@]} -gt 0 ]]; then
+		printf '%s\n' "${applicable[@]}"
+	fi
 }
 
 run_govulncheck() {
@@ -155,7 +295,9 @@ run_govulncheck() {
 	fi
 	cmd+=("${TARGETS[@]}")
 
-	[[ $VERBOSE -eq 1 ]] && log_info "Running: ${cmd[*]}"
+	# This function's stdout is captured as the govulncheck JSON, so the
+	# diagnostic goes to stderr to keep that payload parseable.
+	[[ $VERBOSE -eq 1 ]] && log_info "Running: ${cmd[*]}" >&2
 
 	local stdout_file stderr_file
 	stdout_file=$(mktemp)
@@ -282,6 +424,10 @@ evaluate_findings() {
 }
 
 [[ $VERBOSE -eq 1 ]] && log_info "Using config file: $CONFIG_FILE"
+
+# Validate the ignore file before scanning: a malformed entry must fail the run
+# even when the scan happens to report nothing.
+init_ignored_entries
 
 vuln_json=$(run_govulncheck)
 findings=$(extract_findings "$vuln_json")
