@@ -1197,7 +1197,7 @@ var _ = Describe("Create account roles for hosted-cp shared vpc", labels.Feature
 	})
 	It("Create/Delete account roles for hosted-cp shared vpc cluster in manual mode - [id:77962]",
 		labels.Critical, labels.Runtime.OCMResources,
-		func() {
+		func(ctx SpecContext) {
 			var (
 				accrolePrefix1     string
 				route53RoleArn     = "arn:aws:iam::641733028092:role/citest-sharevpc-role"
@@ -1237,15 +1237,23 @@ var _ = Describe("Create account roles for hosted-cp shared vpc", labels.Feature
 			}
 
 			By("List account roles to check above roles created")
-			accountRoleList, _, err := ocmResourceService.ListAccountRole()
-			Expect(err).To(BeNil())
+			accountRoleList, listOutput, err := rosacli.RetryListAccountRoleOnRoleTagsNotFound(
+				ctx,
+				ocmResourceService.ListAccountRole,
+				rosacli.ListAccountRoleMaxAttempts,
+				rosacli.ListAccountRoleRetryDelay,
+			)
+			Expect(err).To(BeNil(), "list account-roles failed after %d attempts: %s",
+				rosacli.ListAccountRoleMaxAttempts, listOutput.String())
 			installerRole := accountRoleList.InstallerRole(accrolePrefix1, true)
+			Expect(installerRole).ToNot(BeNil(),
+				"no hosted-cp installer role found for prefix %s", accrolePrefix1)
 			installerRoleName := installerRole.RoleName
 
 			By("Get the installer role to check the attached policies")
 			awsClient, err := aws_client.CreateAWSClient("", "")
 			Expect(err).To(BeNil())
-			aps, err := awsClient.IamClient.ListAttachedRolePolicies(context.TODO(), &iam.ListAttachedRolePoliciesInput{
+			aps, err := awsClient.IamClient.ListAttachedRolePolicies(ctx, &iam.ListAttachedRolePoliciesInput{
 				RoleName: &installerRoleName,
 			})
 			Expect(err).To(BeNil())
