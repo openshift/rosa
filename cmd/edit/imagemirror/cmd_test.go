@@ -5,10 +5,12 @@ package imagemirror
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/ghttp"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	. "github.com/openshift-online/ocm-sdk-go/testing"
 
@@ -122,7 +124,14 @@ var _ = Describe("Edit image mirror", func() {
 
 			It("Prefers positional argument over --id flag", func() {
 				t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, hcpClusterReady))
-				t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, formatUpdatedImageMirror()))
+				// Verifying the path is what proves the positional argument won: the ID in the
+				// output comes from the response body, not from the request.
+				t.ApiServer.AppendHandlers(ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodPatch,
+						fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/image_mirrors/%s",
+							clusterId, imageMirrorId)),
+					RespondWithJSON(http.StatusOK, formatUpdatedImageMirror()),
+				))
 				options := NewEditImageMirrorOptions()
 				options.Args().Id = "different-id"
 				options.Args().Mirrors = []string{"mirror.example.com"}
@@ -135,6 +144,9 @@ var _ = Describe("Edit image mirror", func() {
 				// Should use positional argument (imageMirrorId) instead of options.Args().Id
 				err = runner(context.Background(), t.RosaRuntime, cmd, []string{imageMirrorId})
 				Expect(err).ToNot(HaveOccurred())
+				stdout, err := t.StdOutReader.Read()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stdout).To(ContainSubstring("Image mirror 'test-mirror-123' has been updated on cluster"))
 			})
 		})
 

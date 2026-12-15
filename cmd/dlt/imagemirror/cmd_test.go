@@ -5,10 +5,12 @@ package imagemirror
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/ghttp"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	. "github.com/openshift-online/ocm-sdk-go/testing"
 
@@ -105,9 +107,19 @@ var _ = Describe("Delete image mirror", func() {
 			})
 
 			It("Prefers positional argument over --id flag", func() {
+				imageMirrorPath := fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/image_mirrors/%s",
+					clusterId, imageMirrorId)
 				t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, hcpClusterReady))
-				t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, formatExistingImageMirror()))
-				t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, ""))
+				// Verifying the path is what proves the positional argument won: the ID in the
+				// output comes from the response body, not from the request.
+				t.ApiServer.AppendHandlers(ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodGet, imageMirrorPath),
+					RespondWithJSON(http.StatusOK, formatExistingImageMirror()),
+				))
+				t.ApiServer.AppendHandlers(ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodDelete, imageMirrorPath),
+					RespondWithJSON(http.StatusOK, ""),
+				))
 				options := NewDeleteImageMirrorOptions()
 				options.Args().Id = "different-id"
 				options.Args().Yes = true // Skip confirmation
@@ -120,6 +132,9 @@ var _ = Describe("Delete image mirror", func() {
 				// Should use positional argument (imageMirrorId) instead of options.Args().Id
 				err = runner(context.Background(), t.RosaRuntime, cmd, []string{imageMirrorId})
 				Expect(err).ToNot(HaveOccurred())
+				stdout, err := t.StdOutReader.Read()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stdout).To(ContainSubstring("Image mirror 'test-mirror-123' has been deleted from cluster"))
 			})
 		})
 
