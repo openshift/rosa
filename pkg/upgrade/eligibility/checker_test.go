@@ -24,8 +24,8 @@ import (
 )
 
 // mockOCMClient implements OCMClient for testing.
-// Available upgrades are set on the cluster builder (cluster.Version().AvailableUpgrades()),
-// not on the mock, matching the cluster-based endpoint approach.
+// Available upgrades are set on the cluster builder (cluster.Version().AvailableUpgrades())
+// for same-channel checks, or via crossChannelUpgrades for cross-channel checks.
 type mockOCMClient struct {
 	limitedSupportReasons []*cmv1.LimitedSupportReason
 	scheduledPolicy       *cmv1.UpgradePolicy
@@ -33,6 +33,7 @@ type mockOCMClient struct {
 	upgradePolicies       []*cmv1.UpgradePolicy
 	gates                 []*cmv1.VersionGate
 	gateAgreements        []*cmv1.VersionGateAgreement
+	crossChannelUpgrades  []string
 	err                   error
 }
 
@@ -46,6 +47,10 @@ func (m *mockOCMClient) GetScheduledUpgrade(string) (*cmv1.UpgradePolicy, *cmv1.
 
 func (m *mockOCMClient) GetUpgradePolicies(string) ([]*cmv1.UpgradePolicy, error) {
 	return m.upgradePolicies, m.err
+}
+
+func (m *mockOCMClient) GetAvailableUpgradesWithProduct(_, _ string) ([]string, error) {
+	return m.crossChannelUpgrades, m.err
 }
 
 func (m *mockOCMClient) ListAllOcpGates(string) ([]*cmv1.VersionGate, error) {
@@ -227,7 +232,7 @@ func TestOHSS52583_GateUnacknowledged(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -264,7 +269,7 @@ func TestOHSS58695_GateUnackedWithTarget(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.18.12")
+	result, err := CheckAll(mock, cluster, "4.18.12", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -283,7 +288,7 @@ func TestOHSS52604_PausedUntilNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "4.19.23")
+	result, err := CheckAll(mock, cluster, "4.19.23", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -307,7 +312,7 @@ func TestOHSS55966_MUOStuckDetectsActivePolicy(t *testing.T) {
 		scheduledState:  state,
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -326,7 +331,7 @@ func TestOHSS52268_ConflictingState(t *testing.T) {
 		scheduledPolicy: policy,
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -349,7 +354,7 @@ func TestOHSS57359_LimitedSupportBlocks(t *testing.T) {
 		},
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -371,7 +376,7 @@ func TestLimitedSupport_VersionEOL_IsWarning(t *testing.T) {
 		},
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -392,7 +397,7 @@ func TestLimitedSupport_MixedEOLAndOther(t *testing.T) {
 		},
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -415,7 +420,7 @@ func TestLimitedSupport_OnlyEOL_StillEligible(t *testing.T) {
 		},
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -446,7 +451,7 @@ func TestVersionEOL(t *testing.T) {
 			CreationTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	)
 
-	result, err := CheckAll(&mockOCMClient{}, cluster, "")
+	result, err := CheckAll(&mockOCMClient{}, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -478,7 +483,7 @@ func TestVersionApproachingEOL(t *testing.T) {
 			CreationTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	)
 
-	result, err := CheckAll(&mockOCMClient{}, cluster, "")
+	result, err := CheckAll(&mockOCMClient{}, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -509,7 +514,7 @@ func TestVersionEOL_NotTriggeredWhenFarOff(t *testing.T) {
 			CreationTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	)
 
-	result, err := CheckAll(&mockOCMClient{}, cluster, "")
+	result, err := CheckAll(&mockOCMClient{}, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -532,7 +537,7 @@ func TestOHSS58345_RBACDriftNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -552,7 +557,7 @@ func TestOHSS58084_BootImageSkewNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -567,7 +572,7 @@ func TestOHSS58032_WifConfigNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -586,7 +591,7 @@ func TestOHSS53365_PullSecretNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -601,7 +606,7 @@ func TestOHSS56299_InvalidAutoscalerNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -616,7 +621,7 @@ func TestOHSS53041_IncompatibleOperatorNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "4.19.10")
+	result, err := CheckAll(mock, cluster, "4.19.10", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -637,7 +642,7 @@ func TestOHSS55964_ConsolePluginsNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -652,7 +657,7 @@ func TestOHSS54695_CriticalAlertsNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -671,7 +676,7 @@ func TestOHSS52380_NoEgressNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -686,7 +691,7 @@ func TestOHSS54291_IMDSv2ConflictNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -701,7 +706,7 @@ func TestOHSS57568_CloudConfigNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -720,7 +725,7 @@ func TestOHSS54944_DegradedNodeNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -735,7 +740,7 @@ func TestOHSS52328_GPUQuotaNotDetectable(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -771,7 +776,7 @@ func TestGateImplicitAck_ClusterCreatedBeforeGate(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.18.12")
+	result, err := CheckAll(mock, cluster, "4.18.12", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -807,7 +812,7 @@ func TestGateNotImplicitAck_ClusterCreatedAfterGate(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.18.12")
+	result, err := CheckAll(mock, cluster, "4.18.12", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -838,7 +843,7 @@ func TestGateExplicitAck(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{mustBuildGateAgreement("gate-418")},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.18.12")
+	result, err := CheckAll(mock, cluster, "4.18.12", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -856,7 +861,7 @@ func TestAtLatestVersion(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -884,7 +889,7 @@ func TestMultipleBlockers(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -917,7 +922,7 @@ func TestClusterNotReady(t *testing.T) {
 
 	mock := &mockOCMClient{}
 
-	result, err := CheckAll(mock, cluster, "")
+	result, err := CheckAll(mock, cluster, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -976,7 +981,7 @@ func TestGateFiltering_STSOnlySkippedForNonSTS(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.21.40")
+	result, err := CheckAll(mock, cluster, "4.21.40", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1012,7 +1017,7 @@ func TestGateFiltering_WIFGateSkippedForNonGCP(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.21.40")
+	result, err := CheckAll(mock, cluster, "4.21.40", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1045,7 +1050,7 @@ func TestGateFiltering_STSGateShownForSTSCluster(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.21.40")
+	result, err := CheckAll(mock, cluster, "4.21.40", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1079,7 +1084,7 @@ func TestGateFiltering_ZStreamSkipsGates(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.17.34")
+	result, err := CheckAll(mock, cluster, "4.17.34", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1099,7 +1104,7 @@ func TestTargetVersion_MinorOnly_ExcludesPrerelease(t *testing.T) {
 		gateAgreements: []*cmv1.VersionGateAgreement{},
 	}
 
-	result, err := CheckAll(mock, cluster, "4.19")
+	result, err := CheckAll(mock, cluster, "4.19", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1108,4 +1113,87 @@ func TestTargetVersion_MinorOnly_ExcludesPrerelease(t *testing.T) {
 		t.Error("expected NOT eligible — minor-only target should not match a prerelease")
 	}
 	assertFinding(t, result, ReasonTargetNotAvailable, SeverityBlocker)
+}
+
+// Cross-channel: cluster on stable shows available upgrades in fast channel.
+func TestCrossChannel_FastShowsUpgrades(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable") // no upgrades in stable
+
+	mock := &mockOCMClient{
+		crossChannelUpgrades: []string{"4.22.26", "4.22.27"},
+	}
+
+	result, err := CheckAll(mock, cluster, "", "fast")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !result.Eligible {
+		t.Error("expected eligible — upgrades exist in fast channel")
+	}
+	if result.RequestedChannelGroup != "fast" {
+		t.Errorf("expected RequestedChannelGroup=fast, got %q", result.RequestedChannelGroup)
+	}
+	if len(result.AvailableUpgrades) != 2 {
+		t.Errorf("expected 2 available upgrades, got %d", len(result.AvailableUpgrades))
+	}
+}
+
+// Cross-channel: cluster on stable with no upgrades in fast channel — not a blocker when no target specified.
+func TestCrossChannel_FastNoUpgrades(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable")
+
+	mock := &mockOCMClient{
+		crossChannelUpgrades: []string{},
+	}
+
+	result, err := CheckAll(mock, cluster, "", "fast")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !result.Eligible {
+		t.Error("expected eligible — no upgrades in fast channel is not a blocker when no target specified")
+	}
+	assertFinding(t, result, ReasonAtLatestVersion, SeverityOK)
+}
+
+// Cross-channel: specific target version available in fast channel.
+func TestCrossChannel_TargetAvailableInFast(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable")
+
+	mock := &mockOCMClient{
+		crossChannelUpgrades: []string{"4.22.26", "4.22.27"},
+		gates:                []*cmv1.VersionGate{},
+		gateAgreements:       []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "4.22.26", "fast")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNoBlockers(t, result)
+	if result.RequestedChannelGroup != "fast" {
+		t.Errorf("expected RequestedChannelGroup=fast, got %q", result.RequestedChannelGroup)
+	}
+}
+
+// Same channel group as cluster — RequestedChannelGroup should be empty (no cross-channel).
+func TestSameChannel_NoRequestedChannelGroup(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable", "4.22.26")
+
+	mock := &mockOCMClient{
+		gates:          []*cmv1.VersionGate{},
+		gateAgreements: []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "", "stable")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.RequestedChannelGroup != "" {
+		t.Errorf("expected empty RequestedChannelGroup for same channel, got %q", result.RequestedChannelGroup)
+	}
 }
