@@ -31,7 +31,9 @@ var validVersion = regexp.MustCompile(`^\d+\.\d+(\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za
 
 // CheckAll runs the Day-1 OCM-side eligibility checks and returns a structured result.
 // It does not require backplane or in-cluster access.
-func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) (*Result, error) {
+// channelGroup, when non-empty, checks upgrade availability in an alternative channel
+// (e.g. "fast") without mutating the cluster. If empty, the cluster's current channel is used.
+func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion, channelGroup string) (*Result, error) {
 	if targetVersion != "" && !validVersion.MatchString(targetVersion) {
 		return nil, fmt.Errorf(
 			"invalid target version format %q: expected X.Y, X.Y.Z, or X.Y.Z-prerelease",
@@ -39,9 +41,12 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 		)
 	}
 
-	channelGroup := ""
+	clusterChannelGroup := ""
 	if version := cluster.Version(); version != nil {
-		channelGroup = version.ChannelGroup()
+		clusterChannelGroup = version.ChannelGroup()
+	}
+	if channelGroup == "" {
+		channelGroup = clusterChannelGroup
 	}
 
 	result := &Result{
@@ -49,7 +54,7 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 			ID:           cluster.ID(),
 			Name:         cluster.Name(),
 			Version:      cluster.OpenshiftVersion(),
-			ChannelGroup: channelGroup,
+			ChannelGroup: clusterChannelGroup,
 			Region:       cluster.Region().ID(),
 			State:        string(cluster.State()),
 			Hypershift:   cluster.Hypershift().Enabled(),
@@ -58,6 +63,9 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 		Eligible:      true,
 		Findings:      []Finding{},
 		EvaluatedAt:   time.Now().UTC(),
+	}
+	if channelGroup != clusterChannelGroup {
+		result.RequestedChannelGroup = channelGroup
 	}
 
 	if result.Cluster.Hypershift {
@@ -82,7 +90,7 @@ func CheckAll(ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion string) 
 		return result, err
 	}
 
-	if err := checkAvailableTargets(result, cluster, targetVersion); err != nil {
+	if err := checkAvailableTargets(result, ocmClient, cluster, targetVersion, channelGroup); err != nil {
 		return result, err
 	}
 
@@ -296,10 +304,29 @@ func checkActiveUpgradesHypershift(result *Result, ocmClient OCMClient, cluster 
 }
 
 // checkAvailableTargets verifies upgrade targets exist and, if specified, that the target version is among them.
-// It reads available upgrades directly from the cluster object (cluster-based endpoint),
-// consistent with how rosa list/upgrade commands source this data.
-func checkAvailableTargets(result *Result, cluster *cmv1.Cluster, targetVersion string) error {
-	available := ocm.GetAvailableUpgradesByCluster(cluster)
+// When channelGroup matches the cluster's current channel, it reads from the cluster object directly.
+// When channelGroup differs, it queries OCM for the alternative channel — a non-destructive preview
+// that avoids the need to mutate the cluster (rosa edit cluster --channel) just to check availability.
+func checkAvailableTargets(result *Result, ocmClient OCMClient, cluster *cmv1.Cluster, targetVersion, channelGroup string) error {
+	var available []string
+
+	clusterChannelGroup := cluster.Version().ChannelGroup()
+	if channelGroup != "" && channelGroup != clusterChannelGroup {
+		product := ""
+		if cluster.Hypershift().Enabled() {
+			product = ocm.HcpProduct
+		}
+		versionID := ocm.CreateVersionID(cluster.OpenshiftVersion(), channelGroup)
+		var err error
+		available, err = ocmClient.GetAvailableUpgradesWithProduct(product, versionID)
+		if err != nil {
+			return fmt.Errorf("failed to check available upgrades in '%s' channel: %w", channelGroup, err)
+		}
+	} else {
+		available = ocm.GetAvailableUpgradesByCluster(cluster)
+		channelGroup = clusterChannelGroup
+	}
+
 	result.AvailableUpgrades = available
 
 	if len(available) == 0 {
@@ -308,9 +335,9 @@ func checkAvailableTargets(result *Result, cluster *cmv1.Cluster, targetVersion 
 				Severity:   SeverityBlocker,
 				ReasonCode: ReasonTargetNotAvailable,
 				Owner:      OwnerCustomer,
-				Summary:    fmt.Sprintf("Requested version %s is not available — no upgrade targets exist", targetVersion),
+				Summary:    fmt.Sprintf("Requested version %s is not available — no upgrade targets exist in '%s' channel", targetVersion, channelGroup),
 				Detail: fmt.Sprintf("The cluster is on %s and no upgrade targets exist in the '%s' channel.",
-					cluster.OpenshiftVersion(), cluster.Version().ChannelGroup()),
+					cluster.OpenshiftVersion(), channelGroup),
 				Action: "Verify the target version exists for this channel group, or switch " +
 					"to a different channel group (e.g., fast or candidate).",
 			})
@@ -321,7 +348,7 @@ func checkAvailableTargets(result *Result, cluster *cmv1.Cluster, targetVersion 
 			Severity:   SeverityOK,
 			ReasonCode: ReasonAtLatestVersion,
 			Summary: fmt.Sprintf("Already on the latest version (%s) in the '%s' channel",
-				cluster.OpenshiftVersion(), cluster.Version().ChannelGroup()),
+				cluster.OpenshiftVersion(), channelGroup),
 			Detail: "There are no newer versions available in this channel group. " +
 				"This is expected if the cluster is up to date.",
 			Action: "No action needed. To access newer versions, consider switching to " +
@@ -350,8 +377,8 @@ func checkAvailableTargets(result *Result, cluster *cmv1.Cluster, targetVersion 
 				Severity:   SeverityBlocker,
 				ReasonCode: ReasonTargetNotAvailable,
 				Owner:      OwnerCustomer,
-				Summary:    fmt.Sprintf("Requested version %s is not in the available targets", targetVersion),
-				Detail:     fmt.Sprintf("Available versions: %s", strings.Join(available, ", ")),
+				Summary:    fmt.Sprintf("Requested version %s is not in the available targets for '%s' channel", targetVersion, channelGroup),
+				Detail:     fmt.Sprintf("Available versions in '%s': %s", channelGroup, strings.Join(available, ", ")),
 				Action: "Choose one of the available target versions, or check whether " +
 					"version gate agreements are blocking this target.",
 			})

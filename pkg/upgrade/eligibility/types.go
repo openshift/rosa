@@ -36,15 +36,15 @@ const (
 type ReasonCode string
 
 const (
-	ReasonClusterNotReady      ReasonCode = "CLUSTER_NOT_READY"
-	ReasonLimitedSupport       ReasonCode = "LIMITED_SUPPORT"
-	ReasonLimitedSupportEOL    ReasonCode = "LIMITED_SUPPORT_EOL_VERSION"
-	ReasonVersionEOL           ReasonCode = "VERSION_EOL"
+	ReasonClusterNotReady       ReasonCode = "CLUSTER_NOT_READY"
+	ReasonLimitedSupport        ReasonCode = "LIMITED_SUPPORT"
+	ReasonLimitedSupportEOL     ReasonCode = "LIMITED_SUPPORT_EOL_VERSION"
+	ReasonVersionEOL            ReasonCode = "VERSION_EOL"
 	ReasonVersionApproachingEOL ReasonCode = "VERSION_APPROACHING_EOL"
-	ReasonUpgradeInFlight      ReasonCode = "UPGRADE_IN_FLIGHT"
-	ReasonGateUnacked          ReasonCode = "GATE_UNACKED"
-	ReasonTargetNotAvailable   ReasonCode = "TARGET_NOT_AVAILABLE"
-	ReasonAtLatestVersion      ReasonCode = "AT_LATEST_VERSION"
+	ReasonUpgradeInFlight       ReasonCode = "UPGRADE_IN_FLIGHT"
+	ReasonGateUnacked           ReasonCode = "GATE_UNACKED"
+	ReasonTargetNotAvailable    ReasonCode = "TARGET_NOT_AVAILABLE"
+	ReasonAtLatestVersion       ReasonCode = "AT_LATEST_VERSION"
 )
 
 type Finding struct {
@@ -77,14 +77,15 @@ type ClusterInfo struct {
 }
 
 type Result struct {
-	Cluster           ClusterInfo  `json:"cluster"`
-	TargetVersion     string       `json:"target_version,omitempty"`
-	Eligible          bool         `json:"eligible"`
-	Findings          []Finding    `json:"findings"`
-	Gates             []GateDetail `json:"gates,omitempty"`
-	AvailableUpgrades []string     `json:"available_upgrades,omitempty"`
-	EvaluatedAt       time.Time    `json:"evaluated_at"`
-	atLatestVersion   bool
+	Cluster               ClusterInfo  `json:"cluster"`
+	TargetVersion         string       `json:"target_version,omitempty"`
+	RequestedChannelGroup string       `json:"requested_channel_group,omitempty"`
+	Eligible              bool         `json:"eligible"`
+	Findings              []Finding    `json:"findings"`
+	Gates                 []GateDetail `json:"gates,omitempty"`
+	AvailableUpgrades     []string     `json:"available_upgrades,omitempty"`
+	EvaluatedAt           time.Time    `json:"evaluated_at"`
+	atLatestVersion       bool
 }
 
 // AddFinding appends a finding and marks the result ineligible if it is a blocker.
