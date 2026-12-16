@@ -369,6 +369,33 @@ var _ = Describe("runSeaplaneEdit (cluster)", func() {
 		Expect(func() { runSeaplaneEdit(t.RosaRuntime, makeExpirationCmd(true)) }).To(Panic())
 	})
 
+	DescribeTable("patches the upgrade channel",
+		func(flags []string, expected string) {
+			cmd := makeCmd()
+			initFlags(cmd)
+			Expect(cmd.ParseFlags(flags)).To(Succeed())
+			h := &seaplaneClusterUpdate{cmd: cmd}
+			Expect(h.PreRequest(context.Background(), t.RosaRuntime, &seaplaneClusterUpdateInput)).To(Succeed())
+			patch, err := h.buildSpecPatch(&seaplaneClusterUpdateInput)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(patch).To(MatchJSON(expected))
+		},
+		Entry("on its own", []string{"--channel", "stable-4.22"},
+			`{"spec":{"channel":"stable-4.22"}}`),
+		Entry("alongside a scheduler edit",
+			[]string{"--channel", " stable-4.22 ", "--scheduler-profile", "HighNodeUtilization"},
+			`{"spec":{"channel":"stable-4.22","hostedCluster":{"configuration":{"scheduler":{"profile":"HighNodeUtilization"}}}}}`),
+	)
+
+	It("rejects a blank upgrade channel", func() {
+		cmd := makeCmd()
+		initFlags(cmd)
+		Expect(cmd.ParseFlags([]string{"--channel", "  "})).To(Succeed())
+		h := &seaplaneClusterUpdate{cmd: cmd}
+		Expect(h.PreRequest(context.Background(), t.RosaRuntime, &seaplaneClusterUpdateInput)).
+			To(MatchError("--channel cannot be empty"))
+	})
+
 	It("updates cluster channel group on the success path", func() {
 		ctrl := gomock.NewController(GinkgoT())
 		seaplaneClient, clusters := newEditClusterMocks(ctrl)

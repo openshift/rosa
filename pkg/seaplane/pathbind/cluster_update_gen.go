@@ -27,7 +27,7 @@ type ClusterUpdateInput struct {
 	ProvisionerConfigName       string `hfsdk:"spec.hostedCluster.autoNode.provisionerConfig.name"`
 	KubeClientBurst             *int32 `hfsdk:"spec.hostedCluster.autoscaling.kubeClientBurst"`
 	KubeClientQPS               *int32 `hfsdk:"spec.hostedCluster.autoscaling.kubeClientQPS"`
-	Channel                     string `hfsdk:"spec.hostedCluster.channel"`
+	ChannelGroup                string `hfsdk:"spec.hostedCluster.channel"`
 	OidcProviders               string `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
 	AuthenticationType          string `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
 	AllowedRegistriesForImport  string `hfsdk:"spec.hostedCluster.configuration.image.allowedRegistriesForImport"`
@@ -58,6 +58,7 @@ type ClusterUpdateInput struct {
 	Properties                  string `hfsdk:"spec.properties"`
 	RegistryAdditionalTrustedCA string `hfsdk:"spec.registryAdditionalTrustedCA"`
 	Tags                        string `hfsdk:"spec.tags"`
+	Channel                     string `hfsdk:"-"`
 }
 
 // ClusterUpdatePlatformAPIFlags lists the cobra flag names registered by
@@ -69,7 +70,7 @@ var ClusterUpdatePlatformAPIFlags = []string{
 	"role-arn",
 	"platform",
 	"provisioner-config-name",
-	"channel",
+	"channel-group",
 	"registry-config-allowed-registries-for-import",
 	"registry-config-allowed-registries",
 	"registry-config-blocked-registries",
@@ -98,6 +99,7 @@ var ClusterUpdatePlatformAPIFlags = []string{
 	"properties",
 	"registry-config-additional-trusted-ca",
 	"tags",
+	"channel",
 }
 
 // RegisterClusterUpdateFlags registers cobra flags for mutable Cluster fields.
@@ -114,7 +116,7 @@ func RegisterClusterUpdateFlags(cmd *cobra.Command, input *ClusterUpdateInput) {
 	registerIfNew(f, "role-arn", func() { f.StringVar(&input.RoleARN, "role-arn", "", "") })
 	registerIfNew(f, "platform", func() { f.StringVar(&input.Platform, "platform", "", "") })
 	registerIfNew(f, "provisioner-config-name", func() { f.StringVar(&input.ProvisionerConfigName, "provisioner-config-name", "", "") })
-	registerIfNew(f, "channel", func() { f.StringVar(&input.Channel, "channel", "", "") })
+	registerIfNew(f, "channel-group", func() { f.StringVar(&input.ChannelGroup, "channel-group", "", "") })
 	registerIfNew(f, "registry-config-allowed-registries-for-import", func() {
 		f.StringVar(&input.AllowedRegistriesForImport, "registry-config-allowed-registries-for-import", "", "")
 	})
@@ -151,6 +153,7 @@ func RegisterClusterUpdateFlags(cmd *cobra.Command, input *ClusterUpdateInput) {
 	registerIfNew(f, "tags", func() {
 		f.StringVar(&input.Tags, "tags", "", "Apply user defined tags to all resources created by ROSA in AWS. Tags are comma separated, for example: 'key value, foo bar'. Keys or values with spaces use double quotes; quote the whole flag for your shell (bash/zsh/PowerShell: --tags '\"Cost Center\":\"Finance Team\"'; Windows cmd.exe: --tags \"\"\"Cost Center\"\":\"\"Finance Team\"\"\"). Empty values (key:) are supported for ROSA Classic only, not for Hosted Control Plane.")
 	})
+	registerIfNew(f, "channel", func() { f.StringVar(&input.Channel, "channel", "", "") })
 }
 
 // ClusterUpdateHandler is implemented by consumers to provide Cluster update logic.
@@ -260,12 +263,12 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 	} else if !pathbind.IsUnset(input.KubeClientQPS) {
 		after.KubeClientQPS = input.KubeClientQPS
 	}
-	if flagChanged(cmd, "channel") && pathbind.IsUnset(input.Channel) {
+	if flagChanged(cmd, "channel-group") && pathbind.IsUnset(input.ChannelGroup) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.channel")
-	} else if !pathbind.IsUnset(expanded.Channel) {
-		after.Channel = expanded.Channel
-	} else if !pathbind.IsUnset(input.Channel) {
-		after.Channel = input.Channel
+	} else if !pathbind.IsUnset(expanded.ChannelGroup) {
+		after.ChannelGroup = expanded.ChannelGroup
+	} else if !pathbind.IsUnset(input.ChannelGroup) {
+		after.ChannelGroup = input.ChannelGroup
 	}
 	if flagChanged(cmd, "") && pathbind.IsUnset(input.OidcProviders) {
 		return after, fmt.Errorf("field %s cannot be reset", "spec.hostedCluster.configuration.authentication.oidcProviders")
@@ -476,6 +479,13 @@ func overlayClusterUpdateInput(cmd *cobra.Command, before, input, expanded *Clus
 		after.Tags = expanded.Tags
 	} else if !pathbind.IsUnset(input.Tags) {
 		after.Tags = input.Tags
+	}
+	if flagChanged(cmd, "channel") && pathbind.IsUnset(input.Channel) {
+		return after, fmt.Errorf("field %s cannot be reset", "-")
+	} else if !pathbind.IsUnset(expanded.Channel) {
+		after.Channel = expanded.Channel
+	} else if !pathbind.IsUnset(input.Channel) {
+		after.Channel = input.Channel
 	}
 	return after, nil
 }

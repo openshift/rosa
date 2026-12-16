@@ -24,6 +24,7 @@ import (
 	"github.com/openshift/rosa/pkg/clusterregistryconfig"
 	"github.com/openshift/rosa/pkg/helper/roles"
 	urlHelper "github.com/openshift/rosa/pkg/helper/url"
+	"github.com/openshift/rosa/pkg/interactive"
 	"github.com/openshift/rosa/pkg/ocm"
 	"github.com/openshift/rosa/pkg/rosa"
 	"github.com/openshift/rosa/pkg/seaplane"
@@ -91,37 +92,67 @@ func runSeaplane(r *rosa.Runtime) {
 	}
 }
 
-// runSeaplaneCreate retains the generated workflow and extends requests for
-// proxy fields that the pinned SDK does not yet represent.
 func runSeaplaneCreate(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command) error {
+	input := newSeaplaneClusterCreateInput()
 	runtime := *r
-	var proxy *seaplane.ClusterProxy
+	fields := seaplane.ClusterCreateFields{Channel: input.Channel, TrustBundleFile: args.additionalTrustBundleFile}
 	if args.httpProxy != "" || args.httpsProxy != "" || len(args.noProxySlice) > 0 {
-		proxy = &seaplane.ClusterProxy{
+		fields.Proxy = &seaplane.ClusterProxy{
 			HTTPProxy: args.httpProxy, HTTPSProxy: args.httpsProxy, NoProxy: strings.Join(args.noProxySlice, ","),
 		}
 	}
-	if proxy != nil || args.additionalTrustBundleFile != "" {
-		runtime.SeaplaneClient = seaplane.WithClusterProxy(r.SeaplaneClient, proxy, args.additionalTrustBundleFile)
-	}
+	runtime.SeaplaneClient = seaplane.WithClusterCreateFields(r.SeaplaneClient, fields)
+
 	handler := &seaplaneClusterCreate{cmd: cmd, describeSubnets: seaplaneDescribeSubnets}
 	if args.dryRun {
-		if err := handler.PreRequest(ctx, &runtime, &seaplaneClusterInput); err != nil {
+		if err := handler.PreRequest(ctx, &runtime, input); err != nil {
 			return err
 		}
 		r.Reporter.Infof("Cluster %q passed Seaplane preflight checks; no Platform API create request was sent.",
-			seaplaneClusterInput.Name)
+			input.Name)
 		return nil
 	}
-	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, &seaplaneClusterInput, handler)
+	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, input, handler)
+}
+
+// Shared flags are bound to args by OCM. Copy them before prompting so the
+// generated workflow sees supplied values and keeps any interactive answers.
+func newSeaplaneClusterCreateInput() *seaplanepathbind.ClusterCreateInput {
+	input := seaplaneClusterInput
+	input.Name = args.clusterName
+	input.OperatorRolesPrefix = args.operatorRolesPrefix
+	input.Channel = strings.TrimSpace(args.channel)
+	input.Version = strings.TrimSpace(args.version)
+	if input.SubnetID == "" && len(args.subnetIDs) > 0 {
+		input.SubnetID = args.subnetIDs[0]
+	}
+	return &input
 }
 
 // seaplaneClusterCreate implements seaplanepathbind.ClusterCreateHandler for rosa create cluster.
 type seaplaneClusterCreate struct {
-	// interactive prompting for required fields
 	seaplanepathbind.GeneratedClusterCreatePrompt
 	cmd             *cobra.Command
 	describeSubnets func(context.Context, awssdk.Config, string) (*ec2svc.DescribeSubnetsOutput, error)
+}
+
+func (h *seaplaneClusterCreate) Prompt(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command,
+	input *seaplanepathbind.ClusterCreateInput) error {
+	if err := h.GeneratedClusterCreatePrompt.Prompt(ctx, r, cmd, input); err != nil {
+		return err
+	}
+	if input.Channel != "" || input.Version != "" {
+		return nil
+	}
+
+	var err error
+	input.Version, err = interactive.GetString(interactive.Input{
+		Question: "OpenShift release image for the cluster.",
+		Help:     "Enter a full OCP release image pullspec. To let the Platform API choose an image, use --channel.",
+		Required: true,
+	})
+	input.Version = strings.TrimSpace(input.Version)
+	return err
 }
 
 func (h *seaplaneClusterCreate) PreRequest(
@@ -160,25 +191,11 @@ func (h *seaplaneClusterCreate) PreRequest(
 		return err
 	}
 
-	// Bridge flags that conflict with OCM v1 registrations (registerIfNew skips them,
-	// so they remain backed by args.* rather than seaplaneClusterInput.*).
-	input.Name = args.clusterName
-	if args.version != "" {
-		input.Version = args.version
-	}
-	input.OperatorRolesPrefix = args.operatorRolesPrefix
 	if args.spotTerminationQueueUrl != "" {
 		if err := urlHelper.ValidateHTTPSQueueURL(args.spotTerminationQueueUrl); err != nil {
 			return fmt.Errorf("invalid value for '--spot-termination-queue-url': %w", err)
 		}
 		input.TerminationHandlerQueueURL = args.spotTerminationQueueUrl
-	}
-
-	// --subnet-id is a new Seaplane-only flag (no OCM equivalent) so it IS registered on
-	// seaplaneClusterInput and arrives directly from cobra. Fall back to --subnet-ids[0]
-	// for backward compatibility with existing scripts that use the OCM flag.
-	if input.SubnetID == "" && len(args.subnetIDs) > 0 {
-		input.SubnetID = args.subnetIDs[0]
 	}
 
 	// --expiration-time / --expiration are OCM-registered (hidden) flags; bridge via
@@ -204,8 +221,11 @@ func (h *seaplaneClusterCreate) PreRequest(
 	if input.SubnetID == "" {
 		return fmt.Errorf("--subnet-id (or --subnet-ids) is required")
 	}
-	if strings.TrimSpace(input.Version) == "" {
-		return fmt.Errorf("--version is required for Seaplane cluster creation; provide a full OCP release image pullspec")
+	switch {
+	case input.Channel == "" && input.Version == "":
+		return fmt.Errorf("specify --channel or a full OCP release image with --version")
+	case input.Channel != "" && input.Version != "":
+		return fmt.Errorf("--channel and --version are mutually exclusive for Seaplane cluster creation")
 	}
 	if err := validateSeaplaneNetworkType(args.networkType); err != nil {
 		return err

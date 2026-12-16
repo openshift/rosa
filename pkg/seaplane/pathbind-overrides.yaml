@@ -113,11 +113,21 @@ resources:
         required: true
         operations: [create]
 
+      # Only --channel-group uses the nested HyperShift channel on edit.
+      # Bind --channel separately until the SDK exposes spec.channel.
+      - path: spec.hostedCluster.channel
+        alias: channelGroup
+        flag: channel-group
+        operations: [update]
+      - alias: channel
+        flag: channel
+        operations: [create, update]
+
+      # The command requires exactly one of --channel and --version.
       - path: spec.hostedCluster.release.image
         alias: version
         flag: version
         description: "OpenShift release image for the cluster."
-        required: true
         operations: [create]
 
       - path: spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.id

@@ -162,7 +162,6 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 	// registerIfNew skips. Bridge via validateExpiration() which reads args.*.
 	// --delete-protection is an Seaplane-only flag registered by RegisterClusterUpdateFlags
 	// and arrives directly from cobra — no bridge needed.
-	// --channel-group / --channel are OCM-registered; bridged in buildSpecPatch via args.*.
 	if h.cmd.Flags().Changed("expiration") || h.cmd.Flags().Changed("expiration-time") {
 		expiry, err := validateExpiration()
 		if err != nil {
@@ -173,7 +172,13 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 		}
 	}
 
-	if channelChanged {
+	if h.cmd.Flags().Changed("channel") {
+		input.Channel = strings.TrimSpace(args.channel)
+		if input.Channel == "" {
+			return fmt.Errorf("--channel cannot be empty")
+		}
+	}
+	if h.cmd.Flags().Changed("channel-group") {
 		if err := validateSeaplaneChannelArgs(); err != nil {
 			return err
 		}
@@ -276,8 +281,6 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 }
 
 func validateSeaplaneChannelArgs() error {
-	// Prefer --channel-group (OCM-style group name). --channel is the versioned
-	// channel id (e.g. stable-4.20); accept any non-empty value for that flag.
 	if args.channelGroup != "" {
 		if _, ok := supportedChannelGroups[args.channelGroup]; !ok {
 			// Capitalized to match OCM's user-facing error wording (e2e ContainSubstring).
@@ -317,12 +320,7 @@ func (h *seaplaneClusterUpdate) buildSpecPatch(input *seaplanepathbind.ClusterUp
 		spec["hostedCluster"] = map[string]any{"channel": args.channelGroup}
 	}
 	if h.cmd.Flags().Changed("channel") {
-		hc, _ := spec["hostedCluster"].(map[string]any)
-		if hc == nil {
-			hc = map[string]any{}
-		}
-		hc["channel"] = args.channel
-		spec["hostedCluster"] = hc
+		spec["channel"] = input.Channel
 	}
 	if h.cmd.Flags().Changed("additional-allowed-principals") {
 		principals, err := additionalAllowedPrincipalsForSeaplaneEdit()

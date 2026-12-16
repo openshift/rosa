@@ -35,6 +35,7 @@ import (
 
 	pkgaws "github.com/openshift/rosa/pkg/aws"
 	"github.com/openshift/rosa/pkg/clusterregistryconfig"
+	"github.com/openshift/rosa/pkg/interactive"
 	"github.com/openshift/rosa/pkg/rosa"
 	seaplanemocks "github.com/openshift/rosa/pkg/seaplane/mocks"
 	seaplanepathbind "github.com/openshift/rosa/pkg/seaplane/pathbind"
@@ -174,6 +175,7 @@ var _ = Describe("runSeaplane", func() {
 			hostPrefix                  int
 			networkType                 string
 			noCni                       bool
+			channel                     string
 			version                     string
 			tags                        []string
 			dryRun                      bool
@@ -202,6 +204,7 @@ var _ = Describe("runSeaplane", func() {
 		origArgs.networkType = args.networkType
 		origArgs.noCni = args.noCni
 		origArgs.version = args.version
+		origArgs.channel = args.channel
 		origArgs.tags = args.tags
 		origArgs.dryRun = args.dryRun
 		origArgs.additionalAllowedPrincipals = args.additionalAllowedPrincipals
@@ -220,6 +223,7 @@ var _ = Describe("runSeaplane", func() {
 		args.hostPrefix = 0
 		args.networkType = ""
 		args.noCni = false
+		args.channel = ""
 		args.version = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
 		args.tags = nil
 		args.dryRun = false
@@ -250,6 +254,7 @@ var _ = Describe("runSeaplane", func() {
 		args.networkType = origArgs.networkType
 		args.noCni = origArgs.noCni
 		args.version = origArgs.version
+		args.channel = origArgs.channel
 		args.tags = origArgs.tags
 		args.dryRun = origArgs.dryRun
 		args.additionalAllowedPrincipals = origArgs.additionalAllowedPrincipals
@@ -569,9 +574,13 @@ var _ = Describe("runSeaplane", func() {
 		Expect(exited).To(BeTrue())
 	})
 
-	It("sends proxy settings in the serialized create request", func() {
+	It("sends the selected channel and proxy settings in the serialized create request", func() {
 		originalArgs := args
 		DeferCleanup(func() { args = originalArgs })
+		DeferCleanup(interactive.SetEnabled, interactive.Enabled())
+		interactive.Enable()
+		args.channel = " stable-4.22 "
+		args.version = ""
 		args.httpProxy = "http://10.0.0.226:8080"
 		args.httpsProxy = "https://10.0.0.226:8080"
 		args.noProxySlice = []string{"quay.io"}
@@ -589,7 +598,10 @@ var _ = Describe("runSeaplane", func() {
 			var request map[string]any
 			Expect(json.NewDecoder(req.Body).Decode(&request)).To(Succeed())
 			spec := request["spec"].(map[string]any)
+			Expect(spec["channel"]).To(Equal("stable-4.22"))
 			hosted := spec["hostedCluster"].(map[string]any)
+			Expect(hosted["release"].(map[string]any)["image"]).To(BeEmpty())
+			Expect(hosted).NotTo(HaveKey("channel"))
 			configuration := hosted["configuration"].(map[string]any)
 			Expect(configuration["proxy"]).To(Equal(map[string]any{
 				"httpProxy":  "http://10.0.0.226:8080",
@@ -626,23 +638,21 @@ var _ = Describe("runSeaplane", func() {
 		Expect(exited).To(BeTrue())
 	})
 
-	DescribeTable("rejects a missing release image before creating a cluster",
-		func(version string) {
-			args.version = version
-			handler := &seaplaneClusterCreate{}
-			err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
-			Expect(err).To(MatchError(
-				"--version is required for Seaplane cluster creation; provide a full OCP release image pullspec",
-			))
+	DescribeTable("rejects invalid release selections before creating a cluster",
+		func(channel, image, message string) {
+			args.channel, args.version = channel, image
+			Expect(runSeaplaneCreate(context.Background(), t.RosaRuntime, nil)).To(MatchError(message))
 		},
-		Entry("empty version", ""),
-		Entry("whitespace version", "  "),
+		Entry("missing", "", "", "specify --channel or a full OCP release image with --version"),
+		Entry("blank", " ", "  ", "specify --channel or a full OCP release image with --version"),
+		Entry("both", "stable-4.22", "example.test/release:4.22.1",
+			"--channel and --version are mutually exclusive for Seaplane cluster creation"),
 	)
 
 	It("rejects an invalid network type before creating a cluster", func() {
 		args.networkType = "invalid-network-type"
 		handler := &seaplaneClusterCreate{}
-		err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
+		err := handler.PreRequest(context.Background(), t.RosaRuntime, newSeaplaneClusterCreateInput())
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("expected a valid network type"))
 	})
@@ -650,7 +660,7 @@ var _ = Describe("runSeaplane", func() {
 	It("rejects OpenShiftSDN for Seaplane clusters", func() {
 		args.networkType = "OpenShiftSDN"
 		handler := &seaplaneClusterCreate{}
-		err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
+		err := handler.PreRequest(context.Background(), t.RosaRuntime, newSeaplaneClusterCreateInput())
 		Expect(err).To(MatchError("expected a valid network type. Valid values: [OVNKubernetes]"))
 	})
 
@@ -658,7 +668,7 @@ var _ = Describe("runSeaplane", func() {
 		args.noCni = true
 		args.networkType = "OVNKubernetes"
 		handler := &seaplaneClusterCreate{}
-		err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
+		err := handler.PreRequest(context.Background(), t.RosaRuntime, newSeaplaneClusterCreateInput())
 		Expect(err).To(MatchError("--no-cni and --network-type are mutually exclusive parameters"))
 	})
 

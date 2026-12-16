@@ -251,7 +251,9 @@ seaplane.InstanceProfileFromRolesRef(cluster.Spec.HostedCluster.Platform.AWS.Rol
 
 ### Create cluster (`cmd/create/cluster/seaplane.go`)
 
-Required flags: `--cluster-name`, `--operator-roles-prefix`, `--subnet-ids`, `--version`.
+Supply `--cluster-name`, `--operator-roles-prefix`, and either `--subnet-id` or
+`--subnet-ids`. Use `--channel stable-4.22` for the API to select a release.
+During rollout you can use `--version <pullspec>` instead.
 
 Flow:
 1. Validate required flags.
@@ -375,8 +377,9 @@ Use this to plan future additions to the Seaplane path.
 |-----------|-----------|-----|
 | `--cluster-name` | Required | Required |
 | `--operator-roles-prefix` | Required | Optional |
-| `--subnet-ids` | Required (derives VPC + AZ) | Optional (BYOVPC) |
-| `--version` | Required | Optional |
+| `--subnet-ids` | Required unless `--subnet-id` is set | Optional (BYOVPC) |
+| `--channel` | Required unless `--version` is set | Optional |
+| `--version` | Required unless `--channel` is set | Optional |
 | `--hosted-cp` | Implicit (not a flag) | Required flag |
 | `--region` | Not registered | Optional |
 | `--replicas` / `--enable-autoscaling` | Not used | Optional |
@@ -432,7 +435,8 @@ Use this to plan future additions to the Seaplane path.
 | `--registry-config-*` | Supported except `--registry-config-platform-allowlist` | Optional |
 | `--billing-account` | Not used | Optional |
 | `--network-type` | Not used | Optional |
-| `--channel-group` / `--channel` | Not used | Optional |
+| `--channel` | Sets the upgrade channel in `spec.channel` | Optional |
+| `--channel-group` | Sets `spec.hostedCluster.channel` and `spec.properties.channel_group` | Optional |
 
 ### Node Pool / Machinepool Edit
 
@@ -653,7 +657,8 @@ Optional environment variables:
 | `CLUSTER_NAME` | `sp-e2e-<unix timestamp>` | Cluster name (≤ 18 chars — namespace constraint) |
 | `OPERATOR_ROLES_PREFIX` | same as `CLUSTER_NAME` | IAM roles prefix |
 | `AWS_DEFAULT_REGION` | derived from URL | Fallback region when URL has no region in hostname |
-| `SEAPLANE_VERSION` | empty (server picks default) | OCP release image pullspec for cluster creation; overrides `OCP_IMAGE` when both are set |
+| `SEAPLANE_CHANNEL` | unset | Pass this channel to `--channel`. It takes precedence over `SEAPLANE_VERSION`. |
+| `SEAPLANE_VERSION` | `seaplaneDefaultReleaseImage` | OCP release image pullspec to pass to `--version` when no channel is set. |
 | `SEAPLANE_INSTANCE_TYPE` | `m5.xlarge` | EC2 instance type for node pools |
 
 > **CLUSTER_NAME ≤ 18 chars:** The Platform API creates a namespace of the
@@ -677,7 +682,7 @@ to end:
 5. **Private hosted zone** — creates a Route 53 private hosted zone for
    PrivateLink DNS and associates it with the VPC.
 6. **Create cluster** — `rosa create cluster --cluster-name --subnet-ids
-   --operator-roles-prefix [--version]`. The cluster object is created in the
+   --operator-roles-prefix (--channel | --version)`. The cluster object is created in the
    Platform API immediately; IAM setup follows.
 7. **OIDC provider** — fetches the OIDC issuer URL from `rosa describe cluster`,
    computes the TLS thumbprint, and creates the IAM OpenID Connect provider.
