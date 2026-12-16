@@ -286,11 +286,15 @@ or send `--version` for node pool creation.
 
 ### Edit cluster (`cmd/edit/cluster/seaplane.go`)
 
-Root AWS tags can be replaced in place with `--tags`; expiration, delete
-protection, channel, scheduler, proxy, and trust-bundle edits use their supported
-Platform API fields.
+The CLI resolves the cluster name and sends a merge patch containing only the
+requested changes. For example, `rosa edit cluster -c mycluster --channel stable-4.22`
+sends `{"spec":{"channel":"stable-4.22"}}`. The Platform API validates the channel move.
 
-Flow: resolve name → UID → parse changed flags → patch only changed fields.
+The separate `--channel-group` flag still updates `spec.hostedCluster.channel` and
+`spec.properties.channel_group`.
+
+Use `--tags` to replace root AWS tags. The command also supports edits to expiration,
+delete protection, scheduler settings, proxies, and trust bundles.
 
 ### Edit node pool (`cmd/edit/machinepool/seaplane.go`)
 
@@ -439,7 +443,8 @@ Use this to plan future additions to the Seaplane path.
 | `--registry-config-*` | Supported except `--registry-config-platform-allowlist` | Optional |
 | `--billing-account` | Not used | Optional |
 | `--network-type` | Not used | Optional |
-| `--channel-group` / `--channel` | Not used | Optional |
+| `--channel` | Sets the upgrade channel in `spec.channel` | Optional |
+| `--channel-group` | Sets the channel group | Optional |
 
 ### Node Pool / Machinepool Edit
 

@@ -140,13 +140,14 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 		h.tags = tags
 	}
 
-	channelChanged := h.cmd.Flags().Changed("channel-group") || h.cmd.Flags().Changed("channel")
+	channelChanged := h.cmd.Flags().Changed("channel")
+	channelGroupChanged := h.cmd.Flags().Changed("channel-group")
 	schedulerProfileChanged := h.cmd.Flags().Changed("scheduler-profile")
 	additionalPrincipalsChanged := h.cmd.Flags().Changed("additional-allowed-principals")
 	spotTerminationQueueChanged := h.cmd.Flags().Changed("spot-termination-queue-url")
 	if !h.cmd.Flags().Changed("expiration") && !h.cmd.Flags().Changed("expiration-time") && !tagsChanged &&
 		!h.cmd.Flags().Changed("delete-protection") &&
-		!channelChanged && !schedulerProfileChanged && !h.cmd.Flags().Changed("no-proxy") &&
+		!channelChanged && !channelGroupChanged && !schedulerProfileChanged && !h.cmd.Flags().Changed("no-proxy") &&
 		!h.cmd.Flags().Changed("http-proxy") && !h.cmd.Flags().Changed("https-proxy") &&
 		!h.cmd.Flags().Changed("additional-trust-bundle-file") &&
 		!additionalPrincipalsChanged && !spotTerminationQueueChanged && h.registryConfig == nil {
@@ -162,7 +163,6 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 	// registerIfNew skips. Bridge via validateExpiration() which reads args.*.
 	// --delete-protection is an Seaplane-only flag registered by RegisterClusterUpdateFlags
 	// and arrives directly from cobra — no bridge needed.
-	// --channel-group / --channel are OCM-registered; bridged in buildSpecPatch via args.*.
 	if h.cmd.Flags().Changed("expiration") || h.cmd.Flags().Changed("expiration-time") {
 		expiry, err := validateExpiration()
 		if err != nil {
@@ -174,7 +174,14 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 	}
 
 	if channelChanged {
-		if err := validateSeaplaneChannelArgs(); err != nil {
+		input.Channel = strings.TrimSpace(args.channel)
+		if input.Channel == "" {
+			return fmt.Errorf("--channel cannot be empty")
+		}
+	}
+	if channelGroupChanged {
+		input.ChannelGroup = args.channelGroup
+		if err := validateSeaplaneChannelGroup(input.ChannelGroup); err != nil {
 			return err
 		}
 	}
@@ -275,19 +282,15 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 	return nil
 }
 
-func validateSeaplaneChannelArgs() error {
-	// Prefer --channel-group (OCM-style group name). --channel is the versioned
-	// channel id (e.g. stable-4.20); accept any non-empty value for that flag.
-	if args.channelGroup != "" {
-		if _, ok := supportedChannelGroups[args.channelGroup]; !ok {
-			// Capitalized to match OCM's user-facing error wording (e2e ContainSubstring).
-			return fmt.Errorf("Unsupported channel group '%s'", args.channelGroup) //nolint:staticcheck // ST1005: OCM parity
-		}
-		// Without a V2 version catalog, nightly cannot be verified for the
-		// cluster's current version — match OCM's "not available" wording.
-		if args.channelGroup == "nightly" {
-			return fmt.Errorf("is not available for the desired channel group")
-		}
+func validateSeaplaneChannelGroup(group string) error {
+	if group == "" {
+		return nil
+	}
+	if _, ok := supportedChannelGroups[group]; !ok {
+		return fmt.Errorf("Unsupported channel group '%s'", group) //nolint:staticcheck // ST1005: OCM parity
+	}
+	if group == "nightly" {
+		return fmt.Errorf("is not available for the desired channel group")
 	}
 	return nil
 }
@@ -311,18 +314,12 @@ func (h *seaplaneClusterUpdate) buildSpecPatch(input *seaplanepathbind.ClusterUp
 		spec["tags"] = h.tags
 	}
 	if h.cmd.Flags().Changed("channel-group") {
-		// Keep OCM-style property for describe parity and set HostedCluster.Channel
-		// (Platform API mutable field) from the same group name.
-		spec["properties"] = map[string]any{"channel_group": args.channelGroup}
-		spec["hostedCluster"] = map[string]any{"channel": args.channelGroup}
+		// Describe reads the OCM-style property as well.
+		spec["properties"] = map[string]any{"channel_group": input.ChannelGroup}
+		hostedClusterPatch(spec)["channel"] = input.ChannelGroup
 	}
 	if h.cmd.Flags().Changed("channel") {
-		hc, _ := spec["hostedCluster"].(map[string]any)
-		if hc == nil {
-			hc = map[string]any{}
-		}
-		hc["channel"] = args.channel
-		spec["hostedCluster"] = hc
+		spec["channel"] = input.Channel
 	}
 	if h.cmd.Flags().Changed("additional-allowed-principals") {
 		principals, err := additionalAllowedPrincipalsForSeaplaneEdit()
@@ -360,12 +357,7 @@ func (h *seaplaneClusterUpdate) buildSpecPatch(input *seaplanepathbind.ClusterUp
 		configuration["proxy"] = proxy
 	}
 	if len(configuration) > 0 {
-		hc, _ := spec["hostedCluster"].(map[string]any)
-		if hc == nil {
-			hc = map[string]any{}
-		}
-		hc["configuration"] = configuration
-		spec["hostedCluster"] = hc
+		hostedClusterPatch(spec)["configuration"] = configuration
 	}
 	if h.cmd.Flags().Changed("additional-trust-bundle-file") {
 		if h.additionalTrustBundle == nil {

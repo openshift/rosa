@@ -113,13 +113,15 @@ resources:
         required: true
         operations: [create]
 
-      # On create, --channel selects spec.channel, not the HyperShift channel.
-      # Keep it out of Expand until the SDK exposes the top-level field.
+      # Only --channel-group uses the nested HyperShift channel on edit.
+      # Bind --channel separately until the SDK exposes spec.channel.
       - path: spec.hostedCluster.channel
+        alias: channelGroup
+        flag: channel-group
         operations: [update]
       - alias: channel
         flag: channel
-        operations: [create]
+        operations: [create, update]
 
       # The command requires exactly one of --channel and --version.
       - path: spec.hostedCluster.release.image

@@ -21,6 +21,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/ghttp"
 	v1alpha1 "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
 	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 	"github.com/spf13/cobra"
@@ -369,31 +370,57 @@ var _ = Describe("runSeaplaneEdit (cluster)", func() {
 		Expect(func() { runSeaplaneEdit(t.RosaRuntime, makeExpirationCmd(true)) }).To(Panic())
 	})
 
-	It("updates cluster channel group on the success path", func() {
-		ctrl := gomock.NewController(GinkgoT())
-		seaplaneClient, clusters := newEditClusterMocks(ctrl)
+	DescribeTable("patches the selected channel fields",
+		func(flags []string, expected string) {
+			originalExit := exitFn
+			DeferCleanup(func() { exitFn = originalExit })
+			exitFn = func(status int) { Fail(fmt.Sprintf("unexpected exit %d", status)) }
 
-		cluster := &v1alpha1.Cluster{
-			ObjectMeta: metav1.ObjectMeta{Name: "cluster1", UID: types.UID("cluster-uid")},
-			Spec:       v1alpha1.ClusterSpec{HostedCluster: v1alpha1.HostedClusterSpecPassthrough{}},
-		}
-		clusters.EXPECT().List(gomock.Any(), gomock.Any()).Return(
-			&v1alpha1.ClusterList{Items: []v1alpha1.Cluster{*cluster}}, nil)
-		clusters.EXPECT().Patch(gomock.Any(), "cluster1", types.MergePatchType, gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ string, _ types.PatchType, data []byte, _ interface{}) (*v1alpha1.Cluster, error) {
-				var body map[string]any
-				Expect(json.Unmarshal(data, &body)).To(Succeed())
-				spec := body["spec"].(map[string]any)
-				hc := spec["hostedCluster"].(map[string]any)
-				Expect(hc["channel"]).To(Equal("candidate"))
-				props := spec["properties"].(map[string]any)
-				Expect(props["channel_group"]).To(Equal("candidate"))
-				Expect(spec).NotTo(HaveKey("oidcConfigId"))
-				return cluster, nil
-			})
+			cmd := makeCmd()
+			initFlags(cmd)
+			cmd.SetContext(context.Background())
+			Expect(cmd.ParseFlags(append([]string{"-c", "cluster1"}, flags...))).To(Succeed())
 
-		t.RosaRuntime.SeaplaneClient = seaplaneClient
-		runSeaplaneEdit(t.RosaRuntime, makeChannelGroupCmd("candidate"))
+			r, server := test.NewSeaplaneTestRuntime()
+			cluster := v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster1", UID: "cluster-uid"}}
+			server.AppendHandlers(
+				ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodGet, "/api/v0/clusters"),
+					ghttp.RespondWithJSONEncoded(http.StatusOK, v1alpha1.ClusterList{Items: []v1alpha1.Cluster{cluster}}),
+				),
+				ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodPatch, "/api/v0/clusters/cluster1"),
+					ghttp.VerifyContentType(string(types.MergePatchType)),
+					func(_ http.ResponseWriter, req *http.Request) {
+						var patch json.RawMessage
+						Expect(json.NewDecoder(req.Body).Decode(&patch)).To(Succeed())
+						Expect(patch).To(MatchJSON(expected))
+					},
+					ghttp.RespondWithJSONEncoded(http.StatusOK, cluster),
+				),
+			)
+
+			runSeaplaneEdit(r, cmd)
+			Expect(server.ReceivedRequests()).To(HaveLen(2))
+		},
+		Entry("sets only the upgrade channel",
+			[]string{"--channel", "stable-4.22"},
+			`{"spec":{"channel":"stable-4.22"}}`),
+		Entry("keeps other edits alongside the upgrade channel",
+			[]string{"--channel", " stable-4.22 ", "--scheduler-profile", "HighNodeUtilization"},
+			`{"spec":{"channel":"stable-4.22","hostedCluster":{"configuration":{"scheduler":{"profile":"HighNodeUtilization"}}}}}`),
+		Entry("preserves the existing channel group fields",
+			[]string{"--channel-group", "candidate"},
+			`{"spec":{"properties":{"channel_group":"candidate"},"hostedCluster":{"channel":"candidate"}}}`),
+	)
+
+	It("rejects a blank upgrade channel", func() {
+		cmd := &cobra.Command{}
+		cmd.Flags().StringVar(&args.channel, "channel", "", "")
+		Expect(cmd.Flags().Set("channel", "  ")).To(Succeed())
+		h := &seaplaneClusterUpdate{cmd: cmd}
+		Expect(h.PreRequest(context.Background(), t.RosaRuntime, &seaplaneClusterUpdateInput)).
+			To(MatchError("--channel cannot be empty"))
 	})
 
 	It("updates the scheduler profile", func() {
@@ -514,24 +541,14 @@ var _ = Describe("runSeaplaneEdit (cluster)", func() {
 	})
 
 	It("rejects unsupported channel group", func() {
-		Expect(validateSeaplaneChannelArgsFor("fakecg")).To(MatchError(ContainSubstring("Unsupported channel group")))
+		Expect(validateSeaplaneChannelGroup("fakecg")).To(MatchError(ContainSubstring("Unsupported channel group")))
 	})
 
 	It("rejects nightly channel group without a version catalog", func() {
-		Expect(validateSeaplaneChannelArgsFor("nightly")).To(MatchError(
+		Expect(validateSeaplaneChannelGroup("nightly")).To(MatchError(
 			ContainSubstring("is not available for the desired channel group")))
 	})
 })
-
-func makeChannelGroupCmd(group string) *cobra.Command {
-	cmd := &cobra.Command{Use: "test"}
-	cmd.SetContext(context.Background())
-	cmd.Flags().StringVar(&args.channelGroup, "channel-group", "", "")
-	if err := cmd.Flags().Set("channel-group", group); err != nil {
-		panic(err)
-	}
-	return cmd
-}
 
 func makeAdditionalPrincipalsCmd(principals string) *cobra.Command {
 	cmd := &cobra.Command{Use: "test"}
@@ -572,13 +589,6 @@ func makeProxyEditCmd(flags map[string]string) *cobra.Command {
 		Expect(cmd.Flags().Set(flag, value)).To(Succeed())
 	}
 	return cmd
-}
-
-func validateSeaplaneChannelArgsFor(group string) error {
-	orig := args.channelGroup
-	args.channelGroup = group
-	defer func() { args.channelGroup = orig }()
-	return validateSeaplaneChannelArgs()
 }
 
 func seaplanepathbindZeroInput() seaplanepathbind.ClusterUpdateInput {
