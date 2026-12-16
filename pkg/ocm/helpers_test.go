@@ -17,8 +17,12 @@ limitations under the License.
 package ocm
 
 import (
+	"encoding/pem"
 	"fmt"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -65,6 +69,36 @@ var _ = Describe("Error Handler", func() {
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(Equal(sendError.Error()))
 	})
+})
+
+var _ = Describe("Additional trust bundle", func() {
+	It("returns the validated PEM contents unchanged", func() {
+		server := httptest.NewTLSServer(nil)
+		DeferCleanup(server.Close)
+		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+		path := filepath.Join(GinkgoT().TempDir(), "bundle.pem")
+		Expect(os.WriteFile(path, cert, 0600)).To(Succeed())
+		bundle, err := ReadAdditionalTrustBundle(path)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(bundle).To(Equal(string(cert)))
+		Expect(ValidateAdditionalTrustBundle(path)).To(Succeed())
+	})
+
+	It("allows an omitted file and rejects a non-string path", func() {
+		Expect(ValidateAdditionalTrustBundle("")).To(Succeed())
+		Expect(ValidateAdditionalTrustBundle(42)).To(MatchError("can only validate strings, got '42'"))
+	})
+
+	DescribeTable("rejects invalid files without returning their contents", func(contents, message string) {
+		path := filepath.Join(GinkgoT().TempDir(), "bundle.pem")
+		Expect(os.WriteFile(path, []byte(contents), 0600)).To(Succeed())
+		bundle, err := ReadAdditionalTrustBundle(path)
+		Expect(err).To(MatchError(message))
+		Expect(bundle).To(BeEmpty())
+	},
+		Entry("empty file", "", "Trust bundle file is empty"),
+		Entry("invalid PEM", "invalid CA", "Failed to parse additional trust bundle"),
+	)
 })
 
 var _ = Describe("Http tokens", func() {

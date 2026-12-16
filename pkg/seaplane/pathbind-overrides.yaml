@@ -113,11 +113,19 @@ resources:
         required: true
         operations: [create]
 
+      # On create, --channel selects spec.channel, not the HyperShift channel.
+      # Keep it out of Expand until the SDK exposes the top-level field.
+      - path: spec.hostedCluster.channel
+        operations: [update]
+      - alias: channel
+        flag: channel
+        operations: [create]
+
+      # The command requires exactly one of --channel and --version.
       - path: spec.hostedCluster.release.image
         alias: version
         flag: version
         description: "OpenShift release image for the cluster."
-        required: true
         operations: [create]
 
       - path: spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.id

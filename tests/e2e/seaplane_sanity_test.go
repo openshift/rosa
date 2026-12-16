@@ -4,6 +4,7 @@
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -48,6 +49,7 @@ const (
 	seaplaneNodePoolReadyInterval = 30 * time.Second
 	seaplaneNodePoolReadyTimeout  = 30 * time.Minute
 	seaplaneDefaultInstanceType   = "m5.xlarge"
+	seaplaneDefaultReleaseImage   = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
 	seaplaneMaxClusterNameLength  = 18 // Platform API namespace limit; see seaplane-guidelines.md
 
 	// teardownGracePeriod bounds how long each cleanup node may run after a
@@ -533,24 +535,16 @@ var _ = Describe("Seaplane sanity",
 			})
 
 			By("Creating cluster via CLI")
-			createArgs := []string{
-				"--cluster-name", clusterName,
-				"--subnet-ids", subnetID,
-				"--operator-roles-prefix", rolesPrefix,
-				"--oidc-config-id", oidcConfigID,
-			}
-			if channel := os.Getenv("SEAPLANE_CHANNEL"); channel != "" {
-				createArgs = append(createArgs, "--channel", channel)
-			} else {
-				version := os.Getenv("SEAPLANE_VERSION")
-				if version == "" {
-					version = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
-				}
-				createArgs = append(createArgs, "--version", version)
-			}
+			releaseFlag, releaseValue := seaplaneSanityRelease()
 			_, err = rosacli.NewClient().Runner.
 				Cmd("create", "cluster").
-				CmdFlags(createArgs...).
+				CmdFlags(
+					"--cluster-name", clusterName,
+					"--subnet-ids", subnetID,
+					"--operator-roles-prefix", rolesPrefix,
+					"--oidc-config-id", oidcConfigID,
+					releaseFlag, releaseValue,
+				).
 				Run()
 			Expect(err).NotTo(HaveOccurred(), "rosa create cluster CLI call")
 
@@ -832,6 +826,13 @@ var _ = Describe("Seaplane sanity",
 		})
 	},
 )
+
+func seaplaneSanityRelease() (flag, value string) {
+	if channel := strings.TrimSpace(os.Getenv("SEAPLANE_CHANNEL")); channel != "" {
+		return "--channel", channel
+	}
+	return "--version", cmp.Or(strings.TrimSpace(os.Getenv("SEAPLANE_VERSION")), seaplaneDefaultReleaseImage)
+}
 
 // seaplaneInitiateOidcConfigDelete fires async OIDC teardown; do not list immediately after.
 func seaplaneInitiateOidcConfigDelete(oidcConfigID string) {

@@ -92,68 +92,66 @@ func runSeaplane(r *rosa.Runtime) {
 	}
 }
 
-// runSeaplaneCreate retains the generated workflow and extends requests for
-// fields that the pinned SDK does not yet represent.
 func runSeaplaneCreate(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command) error {
-	runtime := *r
-	var proxy *seaplane.ClusterProxy
-	if args.httpProxy != "" || args.httpsProxy != "" || len(args.noProxySlice) > 0 {
-		proxy = &seaplane.ClusterProxy{
-			HTTPProxy: args.httpProxy, HTTPSProxy: args.httpsProxy, NoProxy: strings.Join(args.noProxySlice, ","),
-		}
-	}
-	channel := strings.TrimSpace(args.channel)
-	if channel != "" || proxy != nil || args.additionalTrustBundleFile != "" {
-		runtime.SeaplaneClient = seaplane.WithClusterCreateFields(r.SeaplaneClient, seaplane.ClusterCreateFields{
-			Channel: channel, Proxy: proxy, TrustBundleFile: args.additionalTrustBundleFile,
-		})
-	}
+	input := newSeaplaneClusterCreateInput()
 	handler := &seaplaneClusterCreate{cmd: cmd, describeSubnets: seaplaneDescribeSubnets}
-	input := seaplaneClusterInput
-	input.Version = args.version
 	if args.dryRun {
-		if err := handler.PreRequest(ctx, &runtime, &input); err != nil {
+		if err := handler.PreRequest(ctx, r, input); err != nil {
 			return err
 		}
 		r.Reporter.Infof("Cluster %q passed Seaplane preflight checks; no Platform API create request was sent.",
 			input.Name)
 		return nil
 	}
-	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, &input, handler)
+
+	runtime := *r
+	runtime.SeaplaneClient = seaplane.WithClusterCreateChannel(r.SeaplaneClient, input.Channel)
+	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, input, handler)
+}
+
+// Shared flags are bound to args by OCM. Copy them before prompting so the
+// generated workflow sees supplied values and keeps any interactive answers.
+func newSeaplaneClusterCreateInput() *seaplanepathbind.ClusterCreateInput {
+	input := seaplaneClusterInput
+	input.Name = args.clusterName
+	input.OperatorRolesPrefix = args.operatorRolesPrefix
+	input.Channel = strings.TrimSpace(args.channel)
+	input.Version = strings.TrimSpace(args.version)
+	if input.SubnetID == "" && len(args.subnetIDs) > 0 {
+		input.SubnetID = args.subnetIDs[0]
+	}
+	return &input
 }
 
 // seaplaneClusterCreate implements seaplanepathbind.ClusterCreateHandler for rosa create cluster.
 type seaplaneClusterCreate struct {
-	// interactive prompting for required fields
 	seaplanepathbind.GeneratedClusterCreatePrompt
 	cmd             *cobra.Command
 	describeSubnets func(context.Context, awssdk.Config, string) (*ec2svc.DescribeSubnetsOutput, error)
 }
 
-func (h *seaplaneClusterCreate) Prompt(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command, input *seaplanepathbind.ClusterCreateInput) error {
-	if strings.TrimSpace(args.channel) == "" {
-		return h.GeneratedClusterCreatePrompt.Prompt(ctx, r, cmd, input)
+func (h *seaplaneClusterCreate) Prompt(
+	ctx context.Context,
+	r *rosa.Runtime,
+	cmd *cobra.Command,
+	input *seaplanepathbind.ClusterCreateInput,
+) error {
+	if err := h.GeneratedClusterCreatePrompt.Prompt(ctx, r, cmd, input); err != nil {
+		return err
+	}
+	if input.Channel != "" || input.Version != "" {
+		return nil
 	}
 
-	for _, field := range []struct {
-		flag, question string
-		value          *string
-	}{
-		{"cluster-name", "Unique name of the cluster.", &args.clusterName},
-		{"subnet-id", "Subnet ID for the cluster.", &input.SubnetID},
-		{"operator-roles-prefix", "Prefix for all IAM operator role names.", &args.operatorRolesPrefix},
-	} {
-		if *field.value != "" || (field.flag == "subnet-id" && len(args.subnetIDs) > 0) {
-			continue
-		}
-		value, err := interactive.GetString(interactive.Input{
-			Question: field.question, Help: cmd.Flags().Lookup(field.flag).Usage, Required: true,
-		})
-		if err != nil {
-			return err
-		}
-		*field.value = value
+	image, err := interactive.GetString(interactive.Input{
+		Question: "OpenShift release image for the cluster.",
+		Help:     "Enter a full OCP release image pullspec. To let the Platform API choose an image, use --channel.",
+		Required: true,
+	})
+	if err != nil {
+		return err
 	}
+	input.Version = strings.TrimSpace(image)
 	return nil
 }
 
@@ -193,25 +191,11 @@ func (h *seaplaneClusterCreate) PreRequest(
 		return err
 	}
 
-	// Bridge flags that conflict with OCM v1 registrations (registerIfNew skips them,
-	// so they remain backed by args.* rather than seaplaneClusterInput.*).
-	input.Name = args.clusterName
-	if args.version != "" {
-		input.Version = args.version
-	}
-	input.OperatorRolesPrefix = args.operatorRolesPrefix
 	if args.spotTerminationQueueUrl != "" {
 		if err := urlHelper.ValidateHTTPSQueueURL(args.spotTerminationQueueUrl); err != nil {
 			return fmt.Errorf("invalid value for '--spot-termination-queue-url': %w", err)
 		}
 		input.TerminationHandlerQueueURL = args.spotTerminationQueueUrl
-	}
-
-	// --subnet-id is a new Seaplane-only flag (no OCM equivalent) so it IS registered on
-	// seaplaneClusterInput and arrives directly from cobra. Fall back to --subnet-ids[0]
-	// for backward compatibility with existing scripts that use the OCM flag.
-	if input.SubnetID == "" && len(args.subnetIDs) > 0 {
-		input.SubnetID = args.subnetIDs[0]
 	}
 
 	// --expiration-time / --expiration are OCM-registered (hidden) flags; bridge via
@@ -237,22 +221,19 @@ func (h *seaplaneClusterCreate) PreRequest(
 	if input.SubnetID == "" {
 		return fmt.Errorf("--subnet-id (or --subnet-ids) is required")
 	}
-	channel := strings.TrimSpace(args.channel)
-	version := strings.TrimSpace(input.Version)
 	switch {
-	case channel == "" && version == "":
+	case input.Channel == "" && input.Version == "":
 		return fmt.Errorf("specify --channel or a full OCP release image with --version")
-	case channel != "" && version != "":
+	case input.Channel != "" && input.Version != "":
 		return fmt.Errorf("--channel and --version are mutually exclusive for Seaplane cluster creation")
 	}
-	input.Version = version
 	if err := validateSeaplaneNetworkType(args.networkType); err != nil {
 		return err
 	}
 	if args.noCni && args.networkType != "" {
 		return fmt.Errorf("--no-cni and --network-type are mutually exclusive parameters")
 	}
-	if err := validateSeaplaneClusterProxyFlags(); err != nil {
+	if err := setSeaplaneClusterProxy(input); err != nil {
 		return err
 	}
 	if err := setAdditionalAllowedPrincipals(input); err != nil {
@@ -411,7 +392,7 @@ func convertAutoscalerFlags(cmd *cobra.Command, input *seaplanepathbind.ClusterC
 	return nil
 }
 
-func validateSeaplaneClusterProxyFlags() error {
+func setSeaplaneClusterProxy(input *seaplanepathbind.ClusterCreateInput) error {
 	if err := ocm.ValidateHTTPProxy(args.httpProxy); err != nil {
 		return err
 	}
@@ -434,7 +415,17 @@ func validateSeaplaneClusterProxyFlags() error {
 			return fmt.Errorf("Expected at least one of the following: http-proxy, https-proxy")
 		}
 	}
-	return ocm.ValidateAdditionalTrustBundle(args.additionalTrustBundleFile)
+	input.HttpProxy = args.httpProxy
+	input.HttpsProxy = args.httpsProxy
+	input.NoProxy = strings.Join(args.noProxySlice, ",")
+	if args.additionalTrustBundleFile != "" {
+		bundle, err := ocm.ReadAdditionalTrustBundle(args.additionalTrustBundleFile)
+		if err != nil {
+			return err
+		}
+		input.AdditionalTrustBundle = bundle
+	}
+	return nil
 }
 
 func setAdditionalAllowedPrincipals(input *seaplanepathbind.ClusterCreateInput) error {

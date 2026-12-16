@@ -43,7 +43,6 @@ type ClusterCreateInput struct {
 	Scaling                       string `hfsdk:"spec.hostedCluster.autoscaling.scaling"`
 	Disabled                      string `hfsdk:"spec.hostedCluster.capabilities.disabled"`
 	Enabled                       string `hfsdk:"spec.hostedCluster.capabilities.enabled"`
-	Channel                       string `hfsdk:"spec.hostedCluster.channel"`
 	OidcProviders                 string `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
 	AuthenticationType            string `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
 	AllowedRegistriesForImport    string `hfsdk:"spec.hostedCluster.configuration.image.allowedRegistriesForImport"`
@@ -91,6 +90,7 @@ type ClusterCreateInput struct {
 	Properties                    string `hfsdk:"spec.properties"`
 	RegistryAdditionalTrustedCA   string `hfsdk:"spec.registryAdditionalTrustedCA"`
 	Tags                          string `hfsdk:"spec.tags"`
+	Channel                       string `hfsdk:"-"`
 	OperatorRolesPrefix           string `hfsdk:"-"`
 }
 
@@ -112,7 +112,6 @@ var ClusterCreatePlatformAPIFlags = []string{
 	"autoscaler-pod-priority-threshold",
 	"disable-cluster-capabilities",
 	"enable-cluster-capabilities",
-	"channel",
 	"registry-config-allowed-registries-for-import",
 	"registry-config-allowed-registries",
 	"registry-config-blocked-registries",
@@ -156,6 +155,7 @@ var ClusterCreatePlatformAPIFlags = []string{
 	"properties",
 	"registry-config-additional-trusted-ca",
 	"tags",
+	"channel",
 	"operator-roles-prefix",
 }
 
@@ -195,7 +195,6 @@ func RegisterClusterCreateFlags(cmd *cobra.Command, input *ClusterCreateInput) {
 	registerIfNew(f, "enable-cluster-capabilities", func() {
 		f.StringVar(&input.Enabled, "enable-cluster-capabilities", "", "Comma-separated capabilities to enable at cluster installation.")
 	})
-	registerIfNew(f, "channel", func() { f.StringVar(&input.Channel, "channel", "", "") })
 	registerIfNew(f, "registry-config-allowed-registries-for-import", func() {
 		f.StringVar(&input.AllowedRegistriesForImport, "registry-config-allowed-registries-for-import", "", "")
 	})
@@ -249,6 +248,7 @@ func RegisterClusterCreateFlags(cmd *cobra.Command, input *ClusterCreateInput) {
 	registerIfNew(f, "tags", func() {
 		f.StringVar(&input.Tags, "tags", "", "Apply user defined tags to all resources created by ROSA in AWS. Tags are comma separated, for example: 'key value, foo bar'. Keys or values with spaces use double quotes; quote the whole flag for your shell (bash/zsh/PowerShell: --tags '\"Cost Center\":\"Finance Team\"'; Windows cmd.exe: --tags \"\"\"Cost Center\"\":\"\"Finance Team\"\"\"). Empty values (key:) are supported for ROSA Classic only, not for Hosted Control Plane.")
 	})
+	registerIfNew(f, "channel", func() { f.StringVar(&input.Channel, "channel", "", "") })
 	registerIfNew(f, "operator-roles-prefix", func() {
 		f.StringVar(&input.OperatorRolesPrefix, "operator-roles-prefix", "", "Prefix for all IAM operator role names.")
 	})
@@ -281,12 +281,6 @@ func (GeneratedClusterCreatePrompt) Prompt(ctx context.Context, r *rosa.Runtime,
 	}
 	if input.SubnetID == "" {
 		input.SubnetID, err = interactive.GetString(interactive.Input{Question: "Subnet ID for the cluster (use instead of --subnet-ids for Platform API clusters).", Help: cmd.Flags().Lookup("subnet-id").Usage, Required: true})
-		if err != nil {
-			return err
-		}
-	}
-	if input.Version == "" {
-		input.Version, err = interactive.GetString(interactive.Input{Question: "OpenShift release image for the cluster.", Help: cmd.Flags().Lookup("version").Usage, Required: true})
 		if err != nil {
 			return err
 		}
