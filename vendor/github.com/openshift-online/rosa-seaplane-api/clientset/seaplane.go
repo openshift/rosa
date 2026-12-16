@@ -99,7 +99,7 @@ func NewForConfig(cfg *hfrest.Config) (*Clientset, error) {
 	// NewForConfigAndClient, which calls setConfigDefaults() and would
 	// override our APIPath and GroupVersion back to Kubernetes API defaults.
 	// The Adapter wraps sigv4 so response rewriting is decoupled from signing.
-	httpClient := &http.Client{Transport: transport.NewAdapter(sigv4)}
+	httpClient := &http.Client{Transport: transport.NewAdapterWithResourcePaths(sigv4, platform.ResourcePathRewrites())}
 	restClient, err := k8srest.RESTClientForConfigAndClient(restCfg, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("seaplane: building REST client: %w", err)

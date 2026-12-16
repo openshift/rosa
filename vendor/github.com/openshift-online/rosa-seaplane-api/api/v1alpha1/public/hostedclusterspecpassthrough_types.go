@@ -43,6 +43,11 @@ type HostedClusterSpecPassthrough struct {
 	// +seaplane:write-mode=mutable
 	// +optional
 	AutoNode hypershiftv1beta1.AutoNode `json:"autoNode,omitzero"`
+	// etcd specifies configuration for the control plane etcd cluster. The
+	// +k8s:openapi-gen=false
+	// +seaplane:write-mode=service-set
+	// +optional
+	Etcd EtcdSpec `json:"etcd,omitempty"`
 	// issuerURL is an OIDC issuer URL which will be used as the issuer in all
 	// +k8s:openapi-gen=true
 	// +seaplane:write-mode=service-set

@@ -2,6 +2,18 @@
 
 package public
 
+// AccountFeatureSet identifies the baseline collection of feature gates for an account.
+// Individual gates may be overridden in AccountFeatureGateSpec.FeatureGates when the
+// registry permits that override.
+// +kubebuilder:validation:Enum=Default;TechPreviewNoUpgrade;DevPreviewNoUpgrade
+type AccountFeatureSet string
+
+const (
+	AccountFeatureSetDefault              AccountFeatureSet = "Default"
+	AccountFeatureSetTechPreviewNoUpgrade AccountFeatureSet = "TechPreviewNoUpgrade"
+	AccountFeatureSetDevPreviewNoUpgrade  AccountFeatureSet = "DevPreviewNoUpgrade"
+)
+
 // ClusterPhase represents the lifecycle phase of a Cluster.
 // +kubebuilder:validation:Enum=WaitingForPlacement;Provisioning;Ready;Deleting
 type ClusterPhase string
@@ -72,6 +84,18 @@ type PlacementPhase string
 const (
 	PlacementPhasePending PlacementPhase = "Pending"
 	PlacementPhaseBound   PlacementPhase = "Bound"
+)
+
+// RoleKind distinguishes the role types clients create for a Seaplane HCP
+// cluster. OperatorRole entries carry OIDC trust subjects (web-identity);
+// WorkerRole is trusted by EC2, while InstallerRole carries account setup.
+// +kubebuilder:validation:Enum=OperatorRole;WorkerRole;InstallerRole
+type RoleKind string
+
+const (
+	RoleKindOperatorRole RoleKind = "OperatorRole"
+	RoleKindWorker       RoleKind = "WorkerRole"
+	RoleKindInstaller    RoleKind = "InstallerRole"
 )
 
 // ScheduleUpgradeType indicates the type of schedule for the control plane upgrade.

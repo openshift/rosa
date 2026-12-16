@@ -1,5 +1,22 @@
 # Changes
 
+## 0.1.30 Dec 14 2026
+
+- ROSAENG-65209 | feat: expose list role policy mapping
+- ROSAENG-65209 | feat: move role association to probe-role-association endpoint
+- ROSAENG-65209 | feat: unify installer role config to role_policy_mapping endpoint
+- ROSAENG-65209 | feat: polishing
+- follow k8s resource pattern
+- Update module golang.org/x/net to v0.64.0 [SECURITY] (#773)
+
+
+## 0.1.29 Dec 10 2026
+
+- ROSAENG-75447: feat(api): add operator role discovery endpoint
+- ROSAENG-76030: feat: add featuregate resource support Signed-off-by: marcolan018 <llan@redhat.com>
+- exposing the etcd backup KMS keys setting as a passthrough parameter
+
+
 ## 0.1.28 Dec 02 2026
 
 - Update module golang.org/x/net to v0.62.0 [SECURITY]
