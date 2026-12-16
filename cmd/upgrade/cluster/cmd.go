@@ -17,10 +17,12 @@ limitations under the License.
 package cluster
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	commonUtils "github.com/openshift-online/ocm-common/pkg/utils"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
@@ -34,6 +36,7 @@ import (
 	"github.com/openshift/rosa/pkg/interactive/confirm"
 	"github.com/openshift/rosa/pkg/ocm"
 	"github.com/openshift/rosa/pkg/rosa"
+	"github.com/openshift/rosa/pkg/upgrade/eligibility"
 )
 
 var args struct {
@@ -45,6 +48,7 @@ var args struct {
 	schedule                 string
 	allowMinorVersionUpdates bool
 	dryRun                   bool
+	skipEligibilityChecks    bool
 }
 
 var nodeDrainOptions = []string{
@@ -151,6 +155,13 @@ func init() {
 	flags.MarkDeprecated("control-plane", "Flag is deprecated, and can be omitted when running this "+
 		"command in the future")
 
+	flags.BoolVar(
+		&args.skipEligibilityChecks,
+		"skip-eligibility-checks",
+		false,
+		"Skip pre-upgrade eligibility checks. Checks are informational and do not block the upgrade.",
+	)
+
 	confirm.AddFlag(flags)
 }
 
@@ -226,6 +237,13 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 				scheduledUpgrade.Version(),
 				scheduledUpgrade.NextRun().Format("2006-01-02 15:04 MST"),
 			)
+			return nil
+		}
+	}
+
+	// Pre-upgrade eligibility checks (informational, never hard-blocks the upgrade)
+	if !args.skipEligibilityChecks {
+		if abort := runPreUpgradeChecks(r, cluster, args.version); abort {
 			return nil
 		}
 	}
@@ -687,4 +705,44 @@ func checkGates(r *rosa.Runtime, cluster *cmv1.Cluster, gates []*cmv1.VersionGat
 		}
 	}
 	return nil
+}
+
+// runPreUpgradeChecks runs OCM-side eligibility checks before scheduling an upgrade.
+// It is best-effort: timeouts and errors are logged at debug level and do not abort the upgrade.
+// Returns true only when the user explicitly declines to proceed after seeing blockers.
+func runPreUpgradeChecks(r *rosa.Runtime, cluster *cmv1.Cluster, targetVersion string) (abort bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	type checkResult struct {
+		result *eligibility.Result
+		err    error
+	}
+	ch := make(chan checkResult, 1)
+	go func() {
+		res, err := eligibility.CheckAll(eligibility.NewOCMClient(r.OCMClient), cluster, targetVersion)
+		ch <- checkResult{res, err}
+	}()
+
+	var res checkResult
+	select {
+	case res = <-ch:
+	case <-ctx.Done():
+		r.Reporter.Debugf("Pre-upgrade eligibility check timed out, skipping")
+		return false
+	}
+
+	if res.err != nil {
+		r.Reporter.Debugf("Pre-upgrade eligibility check failed: %v", res.err)
+		return false
+	}
+
+	fmt.Print(eligibility.FormatHumanReadable(res.result))
+
+	if !res.result.Eligible {
+		if !confirm.Prompt(false, "Cluster has upgrade eligibility blockers. Proceed anyway?") {
+			return true
+		}
+	}
+	return false
 }
