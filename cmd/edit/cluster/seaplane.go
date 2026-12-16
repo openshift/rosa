@@ -140,14 +140,13 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 		h.tags = tags
 	}
 
-	channelChanged := h.cmd.Flags().Changed("channel")
-	channelGroupChanged := h.cmd.Flags().Changed("channel-group")
+	channelChanged := h.cmd.Flags().Changed("channel-group") || h.cmd.Flags().Changed("channel")
 	schedulerProfileChanged := h.cmd.Flags().Changed("scheduler-profile")
 	additionalPrincipalsChanged := h.cmd.Flags().Changed("additional-allowed-principals")
 	spotTerminationQueueChanged := h.cmd.Flags().Changed("spot-termination-queue-url")
 	if !h.cmd.Flags().Changed("expiration") && !h.cmd.Flags().Changed("expiration-time") && !tagsChanged &&
 		!h.cmd.Flags().Changed("delete-protection") &&
-		!channelChanged && !channelGroupChanged && !schedulerProfileChanged && !h.cmd.Flags().Changed("no-proxy") &&
+		!channelChanged && !schedulerProfileChanged && !h.cmd.Flags().Changed("no-proxy") &&
 		!h.cmd.Flags().Changed("http-proxy") && !h.cmd.Flags().Changed("https-proxy") &&
 		!h.cmd.Flags().Changed("additional-trust-bundle-file") &&
 		!additionalPrincipalsChanged && !spotTerminationQueueChanged && h.registryConfig == nil {
@@ -173,15 +172,14 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 		}
 	}
 
-	if channelChanged {
+	if h.cmd.Flags().Changed("channel") {
 		input.Channel = strings.TrimSpace(args.channel)
 		if input.Channel == "" {
 			return fmt.Errorf("--channel cannot be empty")
 		}
 	}
-	if channelGroupChanged {
-		input.ChannelGroup = args.channelGroup
-		if err := validateSeaplaneChannelGroup(input.ChannelGroup); err != nil {
+	if h.cmd.Flags().Changed("channel-group") {
+		if err := validateSeaplaneChannelArgs(); err != nil {
 			return err
 		}
 	}
@@ -282,15 +280,17 @@ func (h *seaplaneClusterUpdate) PreRequest(ctx context.Context, r *rosa.Runtime,
 	return nil
 }
 
-func validateSeaplaneChannelGroup(group string) error {
-	if group == "" {
-		return nil
-	}
-	if _, ok := supportedChannelGroups[group]; !ok {
-		return fmt.Errorf("Unsupported channel group '%s'", group) //nolint:staticcheck // ST1005: OCM parity
-	}
-	if group == "nightly" {
-		return fmt.Errorf("is not available for the desired channel group")
+func validateSeaplaneChannelArgs() error {
+	if args.channelGroup != "" {
+		if _, ok := supportedChannelGroups[args.channelGroup]; !ok {
+			// Capitalized to match OCM's user-facing error wording (e2e ContainSubstring).
+			return fmt.Errorf("Unsupported channel group '%s'", args.channelGroup) //nolint:staticcheck // ST1005: OCM parity
+		}
+		// Without a V2 version catalog, nightly cannot be verified for the
+		// cluster's current version — match OCM's "not available" wording.
+		if args.channelGroup == "nightly" {
+			return fmt.Errorf("is not available for the desired channel group")
+		}
 	}
 	return nil
 }
@@ -314,9 +314,10 @@ func (h *seaplaneClusterUpdate) buildSpecPatch(input *seaplanepathbind.ClusterUp
 		spec["tags"] = h.tags
 	}
 	if h.cmd.Flags().Changed("channel-group") {
-		// Describe reads the OCM-style property as well.
-		spec["properties"] = map[string]any{"channel_group": input.ChannelGroup}
-		hostedClusterPatch(spec)["channel"] = input.ChannelGroup
+		// Keep OCM-style property for describe parity and set HostedCluster.Channel
+		// (Platform API mutable field) from the same group name.
+		spec["properties"] = map[string]any{"channel_group": args.channelGroup}
+		spec["hostedCluster"] = map[string]any{"channel": args.channelGroup}
 	}
 	if h.cmd.Flags().Changed("channel") {
 		spec["channel"] = input.Channel
@@ -357,7 +358,12 @@ func (h *seaplaneClusterUpdate) buildSpecPatch(input *seaplanepathbind.ClusterUp
 		configuration["proxy"] = proxy
 	}
 	if len(configuration) > 0 {
-		hostedClusterPatch(spec)["configuration"] = configuration
+		hc, _ := spec["hostedCluster"].(map[string]any)
+		if hc == nil {
+			hc = map[string]any{}
+		}
+		hc["configuration"] = configuration
+		spec["hostedCluster"] = hc
 	}
 	if h.cmd.Flags().Changed("additional-trust-bundle-file") {
 		if h.additionalTrustBundle == nil {

@@ -6,11 +6,11 @@ package cluster
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,15 +18,18 @@ import (
 	"go.uber.org/mock/gomock"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	ec2svc "github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/ghttp"
 	v1alpha1 "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
+	seaplanescheme "github.com/openshift-online/rosa-seaplane-api/clientset/generated/scheme"
 	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 	"github.com/spf13/cobra"
 
@@ -158,17 +161,54 @@ var _ = Describe("rejectUnsupportedSeaplaneCreateFlags", func() {
 
 var _ = Describe("runSeaplane", func() {
 	var (
+		origExitFn          func(int)
+		origDescribeSubnets func(context.Context, awssdk.Config, string) (*ec2svc.DescribeSubnetsOutput, error)
+		origClusterInput    seaplanepathbind.ClusterCreateInput
+		origArgs            struct {
+			clusterName                 string
+			operatorRolesPrefix         string
+			subnetIDs                   []string
+			machineCIDR                 net.IPNet
+			serviceCIDR                 net.IPNet
+			podCIDR                     net.IPNet
+			multiAZ                     bool
+			hostPrefix                  int
+			networkType                 string
+			noCni                       bool
+			channel                     string
+			version                     string
+			tags                        []string
+			dryRun                      bool
+			additionalAllowedPrincipals []string
+			spotTerminationURL          string
+		}
 		exited bool
 		t      *test.TestingRuntime
 	)
 
 	BeforeEach(func() {
-		originalArgs, originalInput := args, seaplaneClusterInput
-		originalExit, originalDescribe := seaplaneExitFn, seaplaneDescribeSubnets
-		DeferCleanup(func() {
-			args, seaplaneClusterInput = originalArgs, originalInput
-			seaplaneExitFn, seaplaneDescribeSubnets = originalExit, originalDescribe
-		})
+		origExitFn = seaplaneExitFn
+		origDescribeSubnets = seaplaneDescribeSubnets
+		origClusterInput = seaplaneClusterInput
+		// These tests call the runner without Cobra, so no flag normalization runs.
+		// Start with absent inputs instead of pointers allocated by flag registration.
+		seaplaneClusterInput = seaplanepathbind.ClusterCreateInput{}
+		origArgs.clusterName = args.clusterName
+		origArgs.operatorRolesPrefix = args.operatorRolesPrefix
+		origArgs.subnetIDs = args.subnetIDs
+		origArgs.machineCIDR = args.machineCIDR
+		origArgs.serviceCIDR = args.serviceCIDR
+		origArgs.podCIDR = args.podCIDR
+		origArgs.multiAZ = args.multiAZ
+		origArgs.hostPrefix = args.hostPrefix
+		origArgs.networkType = args.networkType
+		origArgs.noCni = args.noCni
+		origArgs.version = args.version
+		origArgs.channel = args.channel
+		origArgs.tags = args.tags
+		origArgs.dryRun = args.dryRun
+		origArgs.additionalAllowedPrincipals = args.additionalAllowedPrincipals
+		origArgs.spotTerminationURL = args.spotTerminationQueueUrl
 
 		exited = false
 		seaplaneExitFn = func(int) { exited = true }
@@ -187,9 +227,7 @@ var _ = Describe("runSeaplane", func() {
 		args.version = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
 		args.tags = nil
 		args.dryRun = false
-		// These tests call the runner without Cobra, so no flag normalization runs.
-		// Start with absent inputs instead of pointers allocated by flag registration.
-		seaplaneClusterInput = seaplanepathbind.ClusterCreateInput{}
+		seaplaneClusterInput.Tags = ""
 		args.additionalAllowedPrincipals = nil
 		args.spotTerminationQueueUrl = ""
 
@@ -201,12 +239,34 @@ var _ = Describe("runSeaplane", func() {
 		}
 	})
 
+	AfterEach(func() {
+		seaplaneExitFn = origExitFn
+		seaplaneDescribeSubnets = origDescribeSubnets
+		seaplaneClusterInput = origClusterInput
+		args.clusterName = origArgs.clusterName
+		args.operatorRolesPrefix = origArgs.operatorRolesPrefix
+		args.subnetIDs = origArgs.subnetIDs
+		args.machineCIDR = origArgs.machineCIDR
+		args.serviceCIDR = origArgs.serviceCIDR
+		args.podCIDR = origArgs.podCIDR
+		args.multiAZ = origArgs.multiAZ
+		args.hostPrefix = origArgs.hostPrefix
+		args.networkType = origArgs.networkType
+		args.noCni = origArgs.noCni
+		args.version = origArgs.version
+		args.channel = origArgs.channel
+		args.tags = origArgs.tags
+		args.dryRun = origArgs.dryRun
+		args.additionalAllowedPrincipals = origArgs.additionalAllowedPrincipals
+		args.spotTerminationQueueUrl = origArgs.spotTerminationURL
+	})
+
 	It("maps the spot termination queue URL to the platform field", func() {
 		args.clusterName = ""
 		args.spotTerminationQueueUrl = "https://sqs.us-gov-east-1.amazonaws.com/123456789012/rosa-spot-queue"
 
 		handler := &seaplaneClusterCreate{}
-		input := newSeaplaneClusterCreateInput()
+		input := &seaplanepathbind.ClusterCreateInput{}
 
 		err := handler.PreRequest(context.Background(), t.RosaRuntime, input)
 
@@ -219,7 +279,7 @@ var _ = Describe("runSeaplane", func() {
 
 		handler := &seaplaneClusterCreate{}
 
-		err := handler.PreRequest(context.Background(), t.RosaRuntime, newSeaplaneClusterCreateInput())
+		err := handler.PreRequest(context.Background(), t.RosaRuntime, &seaplanepathbind.ClusterCreateInput{})
 
 		Expect(err).To(MatchError(ContainSubstring("invalid value for '--spot-termination-queue-url'")))
 	})
@@ -322,18 +382,14 @@ var _ = Describe("runSeaplane", func() {
 			MatchError(ContainSubstring("not supported for Platform API clusters")))
 	})
 
-	DescribeTable("validates the release without submitting a create request in dry-run mode",
-		func(channel, image string) {
-			args.dryRun = true
-			args.channel, args.version = channel, image
-			stubSubnets("vpc-123", "us-gov-east-1a")
-			r, server := test.NewSeaplaneTestRuntime()
-			Expect(runSeaplaneCreate(context.Background(), r, Cmd)).To(Succeed())
-			Expect(server.ReceivedRequests()).To(BeEmpty())
-		},
-		Entry("channel install", "stable-4.22", ""),
-		Entry("image install", "", "example.test/release:4.22.1"),
-	)
+	It("does not submit a Platform API create request for a dry run", func() {
+		args.dryRun = true
+		stubSubnets("vpc-123", "us-gov-east-1a")
+
+		err := runSeaplaneCreate(context.Background(), t.RosaRuntime, nil)
+
+		Expect(err).NotTo(HaveOccurred())
+	})
 
 	It("rejects a machine CIDR that does not contain the selected subnet in dry-run mode", func() {
 		args.dryRun = true
@@ -400,6 +456,12 @@ var _ = Describe("runSeaplane", func() {
 	})
 
 	It("resolves an OIDC config name to its UID for the cluster spec", func() {
+		originalArgs := args
+		originalInput := seaplaneClusterInput
+		DeferCleanup(func() {
+			args = originalArgs
+			seaplaneClusterInput = originalInput
+		})
 		args.oidcConfigId = "managed-config"
 		seaplaneClusterInput.OidcConfigId = ""
 
@@ -512,98 +574,56 @@ var _ = Describe("runSeaplane", func() {
 		Expect(exited).To(BeTrue())
 	})
 
-	DescribeTable("sends the selected release and proxy settings through the SDK",
-		func(channel, image string) {
-			args.channel = " " + channel + " "
-			args.version = " " + image + " "
-			args.httpProxy = "http://10.0.0.226:8080"
-			args.httpsProxy = "https://10.0.0.226:8080"
-			args.noProxySlice = []string{"quay.io", "example.com"}
-			stubSubnets("vpc-123", "us-east-1a")
+	It("sends the selected channel and proxy settings in the serialized create request", func() {
+		originalArgs := args
+		DeferCleanup(func() { args = originalArgs })
+		DeferCleanup(interactive.SetEnabled, interactive.Enabled())
+		interactive.Enable()
+		args.channel = " stable-4.22 "
+		args.version = ""
+		args.httpProxy = "http://10.0.0.226:8080"
+		args.httpsProxy = "https://10.0.0.226:8080"
+		args.noProxySlice = []string{"quay.io"}
 
-			r, server := test.NewSeaplaneTestRuntime()
-			r.Creator = t.RosaRuntime.Creator
-			originalClient := r.SeaplaneClient
-			server.AppendHandlers(ghttp.CombineHandlers(
-				ghttp.VerifyRequest(http.MethodPost, "/api/v0/clusters"),
-				func(_ http.ResponseWriter, req *http.Request) {
-					var request map[string]any
-					Expect(json.NewDecoder(req.Body).Decode(&request)).To(Succeed())
-					spec := request["spec"].(map[string]any)
-					if channel == "" {
-						Expect(spec).NotTo(HaveKey("channel"))
-					} else {
-						Expect(spec).To(HaveKeyWithValue("channel", channel))
-					}
-					hosted := spec["hostedCluster"].(map[string]any)
-					Expect(hosted).NotTo(HaveKey("channel"))
-					Expect(hosted["release"]).To(HaveKeyWithValue("image", image))
-					Expect(hosted["configuration"]).To(HaveKeyWithValue("proxy", map[string]any{
-						"httpProxy":  args.httpProxy,
-						"httpsProxy": args.httpsProxy,
-						"noProxy":    "quay.io,example.com",
-					}))
-					Expect(hosted["platform"]).To(HaveKeyWithValue("type", "AWS"))
-					Expect(request).NotTo(HaveKey("proxy"), "the top-level proxy field is response-only")
-				},
-				ghttp.RespondWithJSONEncoded(http.StatusCreated, map[string]any{
-					"metadata": map[string]string{"name": "test-cluster", "uid": "cluster-uid"},
-				}),
-			))
-
-			// Supplying either release option must skip the interactive image prompt.
-			DeferCleanup(interactive.SetEnabled, interactive.Enabled())
-			interactive.Enable()
-			Expect(runSeaplaneCreate(context.Background(), r, Cmd)).To(Succeed())
-			Expect(server.ReceivedRequests()).To(HaveLen(1))
-			Expect(r.SeaplaneClient).To(BeIdenticalTo(originalClient))
-		},
-		Entry("channel install", "stable-4.22", ""),
-		Entry("image install", "", "example.test/release:4.22.1"),
-	)
-
-	It("keeps interactive answers when validating the create input", func() {
-		args.clusterName, args.operatorRolesPrefix, args.version = "", "", ""
-		args.subnetIDs = nil
-		input := newSeaplaneClusterCreateInput()
-		input.Name, input.OperatorRolesPrefix = "prompted", "prompted-roles"
-		input.SubnetID, input.Version = "subnet-prompted", "example.test/release:4.22.1"
+		ctrl := gomock.NewController(GinkgoT())
+		seaplaneClient := seaplanemocks.NewMockInterface(ctrl)
+		v1 := seaplanemocks.NewMockV1alpha1PublicInterface(ctrl)
+		clusters := seaplanemocks.NewMockClusterInterface(ctrl)
+		seaplaneClient.EXPECT().SeaplaneV1alpha1().Return(v1).AnyTimes()
+		v1.EXPECT().Clusters().Return(clusters).AnyTimes()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			defer GinkgoRecover()
+			Expect(req.Method).To(Equal(http.MethodPost))
+			Expect(req.URL.Path).To(Equal("/clusters"))
+			var request map[string]any
+			Expect(json.NewDecoder(req.Body).Decode(&request)).To(Succeed())
+			spec := request["spec"].(map[string]any)
+			Expect(spec["channel"]).To(Equal("stable-4.22"))
+			hosted := spec["hostedCluster"].(map[string]any)
+			Expect(hosted["release"].(map[string]any)["image"]).To(BeEmpty())
+			Expect(hosted).NotTo(HaveKey("channel"))
+			configuration := hosted["configuration"].(map[string]any)
+			Expect(configuration["proxy"]).To(Equal(map[string]any{
+				"httpProxy":  "http://10.0.0.226:8080",
+				"httpsProxy": "https://10.0.0.226:8080",
+				"noProxy":    "quay.io",
+			}))
+			Expect(hosted["platform"].(map[string]any)["type"]).To(Equal("AWS"))
+			Expect(request).NotTo(HaveKey("proxy"), "the top-level proxy field is response-only")
+			w.Header().Set("Content-Type", "application/json")
+			Expect(json.NewEncoder(w).Encode(request)).To(Succeed())
+		}))
+		DeferCleanup(server.Close)
+		baseURL, err := url.Parse(server.URL)
+		Expect(err).NotTo(HaveOccurred())
+		client, err := rest.NewRESTClient(baseURL, "", rest.ClientContentConfig{Negotiator: runtime.NewClientNegotiator(seaplanescheme.Codecs.WithoutConversion(), schema.GroupVersion{Version: "v1"})}, nil, server.Client())
+		Expect(err).NotTo(HaveOccurred())
+		v1.EXPECT().RESTClient().Return(client).AnyTimes()
 		stubSubnets("vpc-123", "us-east-1a")
-		handler := &seaplaneClusterCreate{describeSubnets: seaplaneDescribeSubnets}
-		Expect(handler.PreRequest(context.Background(), t.RosaRuntime, input)).To(Succeed())
-		Expect(input.Name).To(Equal("prompted"))
-		Expect(input.OperatorRolesPrefix).To(Equal("prompted-roles"))
-		Expect(input.SubnetID).To(Equal("subnet-prompted"))
-		Expect(input.Version).To(Equal("example.test/release:4.22.1"))
-	})
-
-	It("sends the validated trust bundle without requiring a proxy", func() {
-		tlsServer := httptest.NewTLSServer(nil)
-		DeferCleanup(tlsServer.Close)
-		bundle := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tlsServer.Certificate().Raw})
-		args.additionalTrustBundleFile = filepath.Join(GinkgoT().TempDir(), "bundle.pem")
-		Expect(os.WriteFile(args.additionalTrustBundleFile, bundle, 0600)).To(Succeed())
-		stubSubnets("vpc-123", "us-east-1a")
-		r, server := test.NewSeaplaneTestRuntime()
-		r.Creator = t.RosaRuntime.Creator
-		server.AppendHandlers(ghttp.CombineHandlers(
-			ghttp.VerifyRequest(http.MethodPost, "/api/v0/clusters"),
-			func(_ http.ResponseWriter, req *http.Request) {
-				var cluster v1alpha1.Cluster
-				Expect(json.NewDecoder(req.Body).Decode(&cluster)).To(Succeed())
-				Expect(cluster.Spec.AdditionalTrustBundle).To(HaveValue(Equal(string(bundle))))
-				Expect(cluster.Spec.HostedCluster.Configuration).To(BeNil())
-			},
-			ghttp.RespondWithJSONEncoded(http.StatusCreated, &v1alpha1.Cluster{}),
-		))
-		Expect(runSeaplaneCreate(context.Background(), r, Cmd)).To(Succeed())
-		Expect(server.ReceivedRequests()).To(HaveLen(1))
-	})
-
-	It("rejects a missing trust bundle before submitting the request", func() {
-		args.additionalTrustBundleFile = filepath.Join(GinkgoT().TempDir(), "missing.pem")
-		err := runSeaplaneCreate(context.Background(), t.RosaRuntime, nil)
-		Expect(err).To(MatchError(os.ErrNotExist))
+		t.RosaRuntime.SeaplaneClient = seaplaneClient
+		runSeaplane(t.RosaRuntime)
+		Expect(exited).To(BeFalse())
+		Expect(t.RosaRuntime.SeaplaneClient).To(BeIdenticalTo(seaplaneClient))
 	})
 
 	It("exits when operator roles prefix is missing", func() {

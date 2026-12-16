@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"k8s.io/client-go/rest"
 
@@ -15,44 +16,54 @@ import (
 	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 )
 
-// WithClusterCreateChannel adds spec.channel to the generated create request.
-// The pinned SDK only knows spec.hostedCluster.channel, a different field.
-// Remove this adapter once pathbind can map --channel to spec.channel directly.
-func WithClusterCreateChannel(client seaplaneclientset.Interface, channel string) seaplaneclientset.Interface {
-	if channel == "" {
+// ClusterCreateFields adds spec.channel to the existing proxy and trust bundle
+// overrides. The pinned SDK only exposes the nested HyperShift channel.
+type ClusterCreateFields struct {
+	Channel         string
+	Proxy           *ClusterProxy
+	TrustBundleFile string
+}
+
+// WithClusterCreateFields extends create requests through the authenticated SDK client.
+func WithClusterCreateFields(client seaplaneclientset.Interface,
+	fields ClusterCreateFields) seaplaneclientset.Interface {
+	if fields.Channel == "" && fields.Proxy == nil && fields.TrustBundleFile == "" {
 		return client
 	}
-	return &channelClientset{Interface: client, channel: channel}
+	return &clusterCreateClientset{Interface: client, fields: fields}
 }
 
-type channelClientset struct {
+type clusterCreateClientset struct {
 	seaplaneclientset.Interface
-	channel string
+	fields ClusterCreateFields
 }
 
-func (c *channelClientset) SeaplaneV1alpha1() platform.V1alpha1PublicInterface {
-	return &channelPublicClient{V1alpha1PublicInterface: c.Interface.SeaplaneV1alpha1(), channel: c.channel}
+func (c *clusterCreateClientset) SeaplaneV1alpha1() platform.V1alpha1PublicInterface {
+	return &clusterCreatePublicClient{
+		V1alpha1PublicInterface: c.Interface.SeaplaneV1alpha1(),
+		fields:                  c.fields,
+	}
 }
 
-type channelPublicClient struct {
+type clusterCreatePublicClient struct {
 	platform.V1alpha1PublicInterface
-	channel string
+	fields ClusterCreateFields
 }
 
-func (c *channelPublicClient) Clusters() platform.ClusterInterface {
+func (c *clusterCreatePublicClient) Clusters() platform.ClusterInterface {
 	return &clusterCreateClient{
-		ClusterInterface: c.V1alpha1PublicInterface.Clusters(),
-		restClient:       c.RESTClient(),
-		channel:          c.channel,
+		ClusterInterface: c.V1alpha1PublicInterface.Clusters(), restClient: c.RESTClient(),
+		fields: c.fields,
 	}
 }
 
 type clusterCreateClient struct {
 	platform.ClusterInterface
 	restClient rest.Interface
-	channel    string
+	fields     ClusterCreateFields
 }
 
+// Embed the SDK request to preserve all other fields.
 type clusterCreateRequest struct {
 	*v1alpha1.Cluster
 	Spec clusterCreateSpec `json:"spec"`
@@ -60,7 +71,19 @@ type clusterCreateRequest struct {
 
 type clusterCreateSpec struct {
 	v1alpha1.ClusterSpec
-	Channel string `json:"channel"`
+	Channel               string                  `json:"channel,omitempty"`
+	HostedCluster         clusterCreateHostedSpec `json:"hostedCluster"`
+	AdditionalTrustBundle *string                 `json:"additionalTrustBundle,omitempty"`
+}
+
+type clusterCreateHostedSpec struct {
+	v1alpha1.HostedClusterSpecPassthrough
+	Configuration *clusterCreateConfiguration `json:"configuration,omitempty"`
+}
+
+type clusterCreateConfiguration struct {
+	*v1alpha1.ClusterConfiguration
+	Proxy *ClusterProxy `json:"proxy,omitempty"`
 }
 
 func (c *clusterCreateClient) Create(ctx context.Context, obj *v1alpha1.Cluster,
@@ -70,7 +93,26 @@ func (c *clusterCreateClient) Create(ctx context.Context, obj *v1alpha1.Cluster,
 	}
 	request := clusterCreateRequest{
 		Cluster: obj,
-		Spec:    clusterCreateSpec{ClusterSpec: obj.Spec, Channel: c.channel},
+		Spec: clusterCreateSpec{
+			ClusterSpec: obj.Spec,
+			Channel:     c.fields.Channel,
+			HostedCluster: clusterCreateHostedSpec{
+				HostedClusterSpecPassthrough: obj.Spec.HostedCluster,
+			},
+		},
+	}
+	if configuration := obj.Spec.HostedCluster.Configuration; configuration != nil || c.fields.Proxy != nil {
+		request.Spec.HostedCluster.Configuration = &clusterCreateConfiguration{
+			ClusterConfiguration: configuration, Proxy: c.fields.Proxy,
+		}
+	}
+	if c.fields.TrustBundleFile != "" {
+		bundle, err := os.ReadFile(c.fields.TrustBundleFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read additional trust bundle file: %w", err)
+		}
+		contents := string(bundle)
+		request.Spec.AdditionalTrustBundle = &contents
 	}
 	data, err := json.Marshal(request)
 	if err != nil {
@@ -81,9 +123,13 @@ func (c *clusterCreateClient) Create(ctx context.Context, obj *v1alpha1.Cluster,
 	if err := result.Error(); err != nil {
 		return nil, err
 	}
-	created := &v1alpha1.Cluster{}
-	if err := result.Into(created); err != nil {
-		return nil, fmt.Errorf("failed to decode cluster response: %w", err)
+	response, err := result.Raw()
+	if err != nil {
+		return nil, err
 	}
-	return created, nil
+	description, err := DecodeClusterDescription(response)
+	if err != nil {
+		return nil, err
+	}
+	return description.Cluster, nil
 }

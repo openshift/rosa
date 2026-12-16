@@ -252,12 +252,8 @@ seaplane.InstanceProfileFromRolesRef(cluster.Spec.HostedCluster.Platform.AWS.Rol
 ### Create cluster (`cmd/create/cluster/seaplane.go`)
 
 Supply `--cluster-name`, `--operator-roles-prefix`, and either `--subnet-id` or
-`--subnet-ids`. Choose exactly one release source.
-
-- Use `--channel stable-4.22` to let the Platform API choose the release from
-  the regional channel. The CLI sends `spec.channel` and leaves the image empty.
-- During rollout, `--version` accepts a full OCP release image pullspec for
-  environments that still support image installs.
+`--subnet-ids`. Use `--channel stable-4.22` for the API to select a release.
+During rollout you can use `--version <pullspec>` instead.
 
 Flow:
 1. Validate required flags.
@@ -286,15 +282,11 @@ or send `--version` for node pool creation.
 
 ### Edit cluster (`cmd/edit/cluster/seaplane.go`)
 
-The CLI resolves the cluster name and sends a merge patch containing only the
-requested changes. For example, `rosa edit cluster -c mycluster --channel stable-4.22`
-sends `{"spec":{"channel":"stable-4.22"}}`. The Platform API validates the channel move.
+Root AWS tags can be replaced in place with `--tags`; expiration, delete
+protection, channel, scheduler, proxy, and trust-bundle edits use their supported
+Platform API fields.
 
-The separate `--channel-group` flag still updates `spec.hostedCluster.channel` and
-`spec.properties.channel_group`.
-
-Use `--tags` to replace root AWS tags. The command also supports edits to expiration,
-delete protection, scheduler settings, proxies, and trust bundles.
+Flow: resolve name → UID → parse changed flags → patch only changed fields.
 
 ### Edit node pool (`cmd/edit/machinepool/seaplane.go`)
 
@@ -444,7 +436,7 @@ Use this to plan future additions to the Seaplane path.
 | `--billing-account` | Not used | Optional |
 | `--network-type` | Not used | Optional |
 | `--channel` | Sets the upgrade channel in `spec.channel` | Optional |
-| `--channel-group` | Sets the channel group | Optional |
+| `--channel-group` | Sets `spec.hostedCluster.channel` and `spec.properties.channel_group` | Optional |
 
 ### Node Pool / Machinepool Edit
 

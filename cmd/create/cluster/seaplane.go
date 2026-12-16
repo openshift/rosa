@@ -94,18 +94,24 @@ func runSeaplane(r *rosa.Runtime) {
 
 func runSeaplaneCreate(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command) error {
 	input := newSeaplaneClusterCreateInput()
+	runtime := *r
+	fields := seaplane.ClusterCreateFields{Channel: input.Channel, TrustBundleFile: args.additionalTrustBundleFile}
+	if args.httpProxy != "" || args.httpsProxy != "" || len(args.noProxySlice) > 0 {
+		fields.Proxy = &seaplane.ClusterProxy{
+			HTTPProxy: args.httpProxy, HTTPSProxy: args.httpsProxy, NoProxy: strings.Join(args.noProxySlice, ","),
+		}
+	}
+	runtime.SeaplaneClient = seaplane.WithClusterCreateFields(r.SeaplaneClient, fields)
+
 	handler := &seaplaneClusterCreate{cmd: cmd, describeSubnets: seaplaneDescribeSubnets}
 	if args.dryRun {
-		if err := handler.PreRequest(ctx, r, input); err != nil {
+		if err := handler.PreRequest(ctx, &runtime, input); err != nil {
 			return err
 		}
 		r.Reporter.Infof("Cluster %q passed Seaplane preflight checks; no Platform API create request was sent.",
 			input.Name)
 		return nil
 	}
-
-	runtime := *r
-	runtime.SeaplaneClient = seaplane.WithClusterCreateChannel(r.SeaplaneClient, input.Channel)
 	return seaplanepathbind.RunCreateCluster(ctx, &runtime, cmd, input, handler)
 }
 
@@ -130,12 +136,8 @@ type seaplaneClusterCreate struct {
 	describeSubnets func(context.Context, awssdk.Config, string) (*ec2svc.DescribeSubnetsOutput, error)
 }
 
-func (h *seaplaneClusterCreate) Prompt(
-	ctx context.Context,
-	r *rosa.Runtime,
-	cmd *cobra.Command,
-	input *seaplanepathbind.ClusterCreateInput,
-) error {
+func (h *seaplaneClusterCreate) Prompt(ctx context.Context, r *rosa.Runtime, cmd *cobra.Command,
+	input *seaplanepathbind.ClusterCreateInput) error {
 	if err := h.GeneratedClusterCreatePrompt.Prompt(ctx, r, cmd, input); err != nil {
 		return err
 	}
@@ -143,16 +145,14 @@ func (h *seaplaneClusterCreate) Prompt(
 		return nil
 	}
 
-	image, err := interactive.GetString(interactive.Input{
+	var err error
+	input.Version, err = interactive.GetString(interactive.Input{
 		Question: "OpenShift release image for the cluster.",
 		Help:     "Enter a full OCP release image pullspec. To let the Platform API choose an image, use --channel.",
 		Required: true,
 	})
-	if err != nil {
-		return err
-	}
-	input.Version = strings.TrimSpace(image)
-	return nil
+	input.Version = strings.TrimSpace(input.Version)
+	return err
 }
 
 func (h *seaplaneClusterCreate) PreRequest(
@@ -233,7 +233,7 @@ func (h *seaplaneClusterCreate) PreRequest(
 	if args.noCni && args.networkType != "" {
 		return fmt.Errorf("--no-cni and --network-type are mutually exclusive parameters")
 	}
-	if err := setSeaplaneClusterProxy(input); err != nil {
+	if err := validateSeaplaneClusterProxyFlags(); err != nil {
 		return err
 	}
 	if err := setAdditionalAllowedPrincipals(input); err != nil {
@@ -392,7 +392,7 @@ func convertAutoscalerFlags(cmd *cobra.Command, input *seaplanepathbind.ClusterC
 	return nil
 }
 
-func setSeaplaneClusterProxy(input *seaplanepathbind.ClusterCreateInput) error {
+func validateSeaplaneClusterProxyFlags() error {
 	if err := ocm.ValidateHTTPProxy(args.httpProxy); err != nil {
 		return err
 	}
@@ -415,17 +415,7 @@ func setSeaplaneClusterProxy(input *seaplanepathbind.ClusterCreateInput) error {
 			return fmt.Errorf("Expected at least one of the following: http-proxy, https-proxy")
 		}
 	}
-	input.HttpProxy = args.httpProxy
-	input.HttpsProxy = args.httpsProxy
-	input.NoProxy = strings.Join(args.noProxySlice, ",")
-	if args.additionalTrustBundleFile != "" {
-		bundle, err := ocm.ReadAdditionalTrustBundle(args.additionalTrustBundleFile)
-		if err != nil {
-			return err
-		}
-		input.AdditionalTrustBundle = bundle
-	}
-	return nil
+	return ocm.ValidateAdditionalTrustBundle(args.additionalTrustBundleFile)
 }
 
 func setAdditionalAllowedPrincipals(input *seaplanepathbind.ClusterCreateInput) error {

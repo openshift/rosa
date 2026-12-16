@@ -265,30 +265,25 @@ func ValidateAllowedRegistriesForImport(input interface{}) error {
 }
 
 func ValidateAdditionalTrustBundle(val interface{}) error {
-	path, ok := val.(string)
-	if !ok {
-		return fmt.Errorf("can only validate strings, got '%v'", val)
-	}
-	if path == "" {
+	if additionalTrustBundleFile, ok := val.(string); ok {
+		if additionalTrustBundleFile == "" {
+			return nil
+		}
+		cert, err := os.ReadFile(additionalTrustBundleFile)
+		if err != nil {
+			return err
+		}
+		additionalTrustBundle := string(cert)
+		if additionalTrustBundle == "" {
+			return errors.Errorf("%s", "Trust bundle file is empty")
+		}
+		additionalTrustBundleBytes := []byte(additionalTrustBundle)
+		if !x509.NewCertPool().AppendCertsFromPEM(additionalTrustBundleBytes) {
+			return errors.Errorf("%s", "Failed to parse additional trust bundle")
+		}
 		return nil
 	}
-	_, err := ReadAdditionalTrustBundle(path)
-	return err
-}
-
-// ReadAdditionalTrustBundle returns the PEM contents that passed validation.
-func ReadAdditionalTrustBundle(path string) (string, error) {
-	cert, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	if len(cert) == 0 {
-		return "", errors.Errorf("%s", "Trust bundle file is empty")
-	}
-	if !x509.NewCertPool().AppendCertsFromPEM(cert) {
-		return "", errors.Errorf("%s", "Failed to parse additional trust bundle")
-	}
-	return string(cert), nil
+	return fmt.Errorf("can only validate strings, got '%v'", val)
 }
 
 func IsValidUsername(username string) bool {

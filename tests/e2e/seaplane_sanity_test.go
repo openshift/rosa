@@ -536,15 +536,16 @@ var _ = Describe("Seaplane sanity",
 
 			By("Creating cluster via CLI")
 			releaseFlag, releaseValue := seaplaneSanityRelease()
+			createArgs := []string{
+				"--cluster-name", clusterName,
+				"--subnet-ids", subnetID,
+				"--operator-roles-prefix", rolesPrefix,
+				"--oidc-config-id", oidcConfigID,
+				releaseFlag, releaseValue,
+			}
 			_, err = rosacli.NewClient().Runner.
 				Cmd("create", "cluster").
-				CmdFlags(
-					"--cluster-name", clusterName,
-					"--subnet-ids", subnetID,
-					"--operator-roles-prefix", rolesPrefix,
-					"--oidc-config-id", oidcConfigID,
-					releaseFlag, releaseValue,
-				).
+				CmdFlags(createArgs...).
 				Run()
 			Expect(err).NotTo(HaveOccurred(), "rosa create cluster CLI call")
 
