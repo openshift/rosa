@@ -227,14 +227,14 @@ func run(cmd *cobra.Command, _ []string) {
 			r.Reporter.Errorf("There was an error generating the policy files: %s", err)
 			os.Exit(1)
 		}
-		printManualModeCommands(r.Reporter, os.Stdout, buildCommands(
+		exitOnPrintCommandsError(r.Reporter, os.Exit, printManualModeCommands(r.Reporter, os.Stdout, buildCommands(
 			prefix,
 			path,
 			currentAccount.Username(),
 			r.Creator,
 			env,
 			permissionsBoundary,
-		))
+		)))
 
 	default:
 		r.Reporter.Errorf("Invalid mode. Allowed values are %s", interactive.Modes)
@@ -245,13 +245,25 @@ func run(cmd *cobra.Command, _ []string) {
 // printManualModeCommands writes the generated manual-mode commands to writer.
 // On a terminal it first reports that the policy files were saved and
 // introduces the commands, so piped or redirected output contains just the
-// commands.
-func printManualModeCommands(reporter reporter.Logger, writer io.Writer, commands string) {
+// commands. It returns any error from writing the commands; a partial write is
+// not retried.
+func printManualModeCommands(reporter reporter.Logger, writer io.Writer, commands string) error {
 	if reporter.IsTerminal() {
 		reporter.Infof("All policy files saved to the current directory")
 		reporter.Infof("Run the following commands to create the user role:\n")
 	}
-	_, _ = fmt.Fprintln(writer, commands)
+	_, err := fmt.Fprintln(writer, commands)
+	return err
+}
+
+// exitOnPrintCommandsError reports err and calls exit with status 1 when the
+// manual-mode commands could not be written. run passes os.Exit; tests pass a
+// function that records the exit code.
+func exitOnPrintCommandsError(reporter reporter.Logger, exit func(int), err error) {
+	if err != nil {
+		reporter.Errorf("There was an error printing the commands to create the user role: %s", err)
+		exit(1)
+	}
 }
 
 func buildCommands(prefix string, path string, userName string,
