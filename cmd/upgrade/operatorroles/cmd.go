@@ -113,12 +113,14 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 		}
 	}
 
-	// Resolve the policy version only after the upgrade target has been validated, so an
-	// unoffered target is rejected before any version lookup.
-	policyVersion, err := resolvePolicyVersion(r.OCMClient, args.upgradeVersion, product,
-		cluster.Version().ChannelGroup())
-	if err != nil {
-		return err
+	// Without an upgrade target the policy version is the latest version of the cluster's
+	// channel group, resolved up front for every path as it always has been.
+	policyVersion := ""
+	if args.upgradeVersion == "" {
+		policyVersion, err = r.OCMClient.GetLatestVersionWithProduct(product, cluster.Version().ChannelGroup())
+		if err != nil {
+			return fmt.Errorf("error getting latest version: %s", err)
+		}
 	}
 
 	operatorRoles, hasOperatorRoles := cluster.AWS().STS().GetOperatorIAMRoles()
@@ -171,6 +173,17 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 		r.Reporter.Infof("Cluster '%s' operator roles have attached managed policies. "+
 			"An upgrade isn't needed", cluster.Name())
 		return nil
+	}
+
+	// An upgrade target was supplied and validated above, so the policy version follows it
+	// and the checks below agree with 'rosa upgrade roles --cluster-version'. It is resolved
+	// here, past the managed policies branch, which never compares policy versions.
+	if args.upgradeVersion != "" {
+		policyVersion, err = policyVersionForUpgradeTarget(r.OCMClient, args.upgradeVersion, product,
+			cluster.Version().ChannelGroup())
+		if err != nil {
+			return err
+		}
 	}
 
 	isAccountRoleUpgradeNeed := false
@@ -236,23 +249,15 @@ func runWithRuntime(r *rosa.Runtime, cmd *cobra.Command) error {
 	return nil
 }
 
-// resolvePolicyVersion returns the IAM policy major.minor version the account and operator
-// role policies are compared against, and tagged with when they are upgraded.
+// policyVersionForUpgradeTarget returns the major.minor IAM policy version the account and
+// operator role policies are compared against, and tagged with when they are upgraded.
 //
-// When upgradeVersion is set it is the cluster upgrade target from '--version', which the
-// caller must already have validated against the cluster's available upgrades; the policy
-// version then follows that target, matching 'rosa upgrade roles --cluster-version'. When
-// it is empty the policy version is the latest version of the cluster's channel group.
-func resolvePolicyVersion(ocmClient *ocm.Client, upgradeVersion, product,
+// upgradeVersion is the cluster upgrade target from '--version', which the caller must
+// already have validated against the cluster's available upgrades. A cluster advertises its
+// available upgrades independently of the policy version catalog, so a target can still be
+// missing from the catalog, which this reports as such.
+func policyVersionForUpgradeTarget(ocmClient *ocm.Client, upgradeVersion, product,
 	channelGroup string) (string, error) {
-	if upgradeVersion == "" {
-		latestPolicyVersion, err := ocmClient.GetLatestVersionWithProduct(product, channelGroup)
-		if err != nil {
-			return "", fmt.Errorf("error getting latest version: %s", err)
-		}
-		return latestPolicyVersion, nil
-	}
-
 	targetPolicyVersion, err := ocm.ParseVersion(upgradeVersion)
 	if err != nil {
 		return "", fmt.Errorf("error parsing cluster upgrade version '%s': %s", upgradeVersion, err)

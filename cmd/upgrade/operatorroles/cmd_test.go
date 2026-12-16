@@ -290,10 +290,10 @@ var _ = Describe("Upgrade operator-roles", func() {
 		It("compares the roles against the upgrade target when the catalog is newer", func() {
 			t.SetCluster("test-cluster", stsCluster("4.15.0"))
 
+			appendCredRequestsAndPolicies()
 			// The channel group already offers 4.16, which the cluster is not being
 			// upgraded to; the roles must still be judged against the 4.15 target.
 			appendVersionList("4.16.0", "4.15.0", "4.14.0")
-			appendCredRequestsAndPolicies()
 
 			mockClient.EXPECT().IsUpgradedNeededForAccountRolePolicies("test-prefix", "4.15").
 				Return(false, nil)
@@ -312,8 +312,8 @@ var _ = Describe("Upgrade operator-roles", func() {
 		It("still rejects account roles that are behind the upgrade target", func() {
 			t.SetCluster("test-cluster", stsCluster("4.15.0"))
 
-			appendVersionList("4.16.0", "4.15.0", "4.14.0")
 			appendCredRequestsAndPolicies()
+			appendVersionList("4.16.0", "4.15.0", "4.14.0")
 
 			mockClient.EXPECT().IsUpgradedNeededForAccountRolePolicies("test-prefix", "4.15").
 				Return(true, nil)
@@ -346,7 +346,6 @@ var _ = Describe("Upgrade operator-roles", func() {
 			t.SetCluster("test-cluster", stsCluster("4.15.0"))
 			withAutoMode()
 
-			appendVersionList("4.16.0", "4.15.0", "4.14.0")
 			// One credential request, so the policy upgrade has a policy to write.
 			t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
 				`{"kind":"STSCredentialRequestList","page":1,"size":1,"total":1,"items":[`+
@@ -354,6 +353,7 @@ var _ = Describe("Upgrade operator-roles", func() {
 					`{"name":"ebs-cloud-credentials","namespace":"openshift-cluster-csi-drivers"}}]}`))
 			t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
 				`{"kind":"AWSSTSPolicyList","page":1,"size":0,"total":0,"items":[]}`))
+			appendVersionList("4.16.0", "4.15.0", "4.14.0")
 
 			mockClient.EXPECT().IsUpgradedNeededForAccountRolePolicies("test-prefix", "4.15").
 				Return(false, nil)
@@ -382,6 +382,7 @@ var _ = Describe("Upgrade operator-roles", func() {
 			versionObj, err := cmv1.NewVersion().ID("openshift-v4.15.0").RawID("4.15.0").
 				Enabled(true).ROSAEnabled(true).ChannelGroup("stable").Build()
 			Expect(err).NotTo(HaveOccurred())
+			appendCredRequestsAndPolicies()
 			t.ApiServer.AppendHandlers(ghttp.CombineHandlers(
 				func(_ http.ResponseWriter, request *http.Request) {
 					Expect(request.URL.Query().Get("product")).To(Equal(ocm.HcpProduct),
@@ -389,7 +390,6 @@ var _ = Describe("Upgrade operator-roles", func() {
 				},
 				RespondWithJSON(http.StatusOK, test.FormatVersionList([]*cmv1.Version{versionObj})),
 			))
-			appendCredRequestsAndPolicies()
 
 			mockClient.EXPECT().IsUpgradedNeededForAccountRolePolicies("test-prefix", "4.15").
 				Return(false, nil)
@@ -408,7 +408,6 @@ var _ = Describe("Upgrade operator-roles", func() {
 			t.SetCluster("test-cluster", managedPoliciesCluster("4.15.0"))
 			withAutoMode()
 
-			appendVersionList("4.16.0", "4.15.0", "4.14.0")
 			appendCredRequestsAndPolicies()
 
 			mockClient.EXPECT().ValidateOperatorRolesManagedPolicies(
@@ -420,6 +419,30 @@ var _ = Describe("Upgrade operator-roles", func() {
 			stdout, _, err := test.RunWithOutputCapture(runWithRuntime, t.RosaRuntime, Cmd)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stdout).To(ContainSubstring("operator roles have attached managed policies"))
+			Expect(t.ApiServer.ReceivedRequests()).To(HaveLen(2),
+				"managed policies never compare policy versions, so no version lookup belongs here")
+		})
+
+		It("does not fail managed policies over a target the catalog does not list", func() {
+			// A cluster advertises its available upgrades independently of the policy
+			// version catalog, so an offered target can be missing from the catalog. The
+			// managed policies branch never uses a policy version and must not start
+			// failing because of one.
+			t.SetCluster("test-cluster", managedPoliciesCluster("4.15.0"))
+			withAutoMode()
+
+			appendCredRequestsAndPolicies()
+
+			mockClient.EXPECT().ValidateOperatorRolesManagedPolicies(
+				gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(nil)
+
+			args.upgradeVersion = "4.15.0"
+
+			stdout, _, err := test.RunWithOutputCapture(runWithRuntime, t.RosaRuntime, Cmd)
+			Expect(err).NotTo(HaveOccurred(),
+				"an uncatalogued target must not break the managed policies path")
+			Expect(stdout).To(ContainSubstring("An upgrade isn't needed"))
 		})
 
 		It("does nothing when the cluster has no available upgrades", func() {
@@ -436,6 +459,7 @@ var _ = Describe("Upgrade operator-roles", func() {
 		It("returns a distinct error when the target policy version is unavailable", func() {
 			t.SetCluster("test-cluster", stsCluster("4.15.0"))
 
+			appendCredRequestsAndPolicies()
 			// The target is an offered upgrade, but no 4.15 policy version exists.
 			appendVersionList("4.14.0")
 
@@ -449,9 +473,9 @@ var _ = Describe("Upgrade operator-roles", func() {
 		})
 	})
 
-	Context("resolvePolicyVersion", func() {
+	Context("policyVersionForUpgradeTarget", func() {
 		It("returns an error when the upgrade target is not a version", func() {
-			_, err := resolvePolicyVersion(t.RosaRuntime.OCMClient, "not-a-version", "", "stable")
+			_, err := policyVersionForUpgradeTarget(t.RosaRuntime.OCMClient, "not-a-version", "", "stable")
 			helper.ExpectErrorWithMessage(err, "error parsing cluster upgrade version 'not-a-version'")
 			Expect(t.ApiServer.ReceivedRequests()).To(BeEmpty(),
 				"an unparsable target must not reach the versions API")
