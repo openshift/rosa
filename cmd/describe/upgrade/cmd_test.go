@@ -13,9 +13,16 @@ import (
 	"github.com/onsi/gomega/format"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	. "github.com/openshift-online/ocm-sdk-go/testing"
+	"github.com/spf13/cobra"
 
+	"github.com/openshift/rosa/pkg/rosa"
 	"github.com/openshift/rosa/pkg/test"
 )
+
+// emptyList returns a minimal JSON list response with zero items.
+func emptyList(kind string) string {
+	return fmt.Sprintf(`{"kind":"%sList","page":1,"size":0,"total":0,"items":[]}`, kind)
+}
 
 var _ = Describe("Describe upgrade", func() {
 	Context("Format Hypershift upgrade", func() {
@@ -145,6 +152,91 @@ Version:                           4.12.25
 			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusNotFound, ""))
 			err := describeHypershiftUpgrades(testRuntime.RosaRuntime, clusterID, nodePoolID)
 			Expect(err).ToNot(BeNil())
+		})
+	})
+
+	Context("runWithRuntime — eligibility section", func() {
+		var testRuntime test.TestingRuntime
+
+		// Classic cluster in ready state with one available upgrade.
+		classicCluster := test.MockCluster(func(c *cmv1.ClusterBuilder) {
+			c.Region(cmv1.NewCloudRegion().ID("us-east-1"))
+			c.State(cmv1.ClusterStateReady)
+			c.Hypershift(cmv1.NewHypershift().Enabled(false))
+			c.Version(cmv1.NewVersion().
+				ID("openshift-v4.18.10").RawID("4.18.10").ChannelGroup("stable").
+				ROSAEnabled(true).AvailableUpgrades("4.18.11"))
+		})
+
+		BeforeEach(func() {
+			testRuntime.InitRuntime()
+			args.nodePool = ""
+		})
+
+		// runWithRuntimeCmd wraps runWithRuntime to match the RunWithOutputCapture signature.
+		runWithRuntimeCmd := func(r *rosa.Runtime, _ *cobra.Command) error {
+			return runWithRuntime(r)
+		}
+
+		It("shows ELIGIBLE when cluster is ready with available upgrades and no blockers", func() {
+			testRuntime.ApiServer.AppendHandlers(
+				// FetchCluster
+				RespondWithJSON(http.StatusOK, test.FormatClusterList([]*cmv1.Cluster{classicCluster})),
+				// describeClassicUpgrades — GetUpgradePolicies
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// describeClassicUpgrades — GetScheduledUpgrade
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// eligibility — GetLimitedSupportReasons
+				RespondWithJSON(http.StatusOK, emptyList("LimitedSupportReason")),
+				// eligibility — checkActiveUpgrades (GetScheduledUpgrade for classic)
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// eligibility — checkVersionGates (ListAllOcpGates → GET /version_gates)
+				RespondWithJSON(http.StatusOK, emptyList("VersionGate")),
+			)
+			stdout, _, err := test.RunWithOutputCapture(runWithRuntimeCmd, testRuntime.RosaRuntime, Cmd)
+			Expect(err).To(BeNil())
+			Expect(stdout).To(ContainSubstring("ELIGIBLE"))
+			Expect(stdout).To(ContainSubstring("4.18.11"))
+		})
+
+		It("shows BLOCKED when cluster has an active limited support reason", func() {
+			lsList := `{"kind":"LimitedSupportReasonList","page":1,"size":1,"total":1,"items":[` +
+				`{"kind":"LimitedSupportReason","id":"ls1","summary":"Cluster modified by customer"}]}`
+
+			testRuntime.ApiServer.AppendHandlers(
+				// FetchCluster
+				RespondWithJSON(http.StatusOK, test.FormatClusterList([]*cmv1.Cluster{classicCluster})),
+				// describeClassicUpgrades — GetUpgradePolicies
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// describeClassicUpgrades — GetScheduledUpgrade
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// eligibility — GetLimitedSupportReasons (returns blocker)
+				RespondWithJSON(http.StatusOK, lsList),
+				// eligibility — checkActiveUpgrades (GetScheduledUpgrade for classic)
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// eligibility — checkVersionGates (ListAllOcpGates)
+				RespondWithJSON(http.StatusOK, emptyList("VersionGate")),
+			)
+			stdout, _, err := test.RunWithOutputCapture(runWithRuntimeCmd, testRuntime.RosaRuntime, Cmd)
+			Expect(err).To(BeNil())
+			Expect(stdout).To(ContainSubstring("BLOCKED"))
+			Expect(stdout).To(ContainSubstring("LIMITED_SUPPORT"))
+		})
+
+		It("warns and returns nil when eligibility check fails", func() {
+			testRuntime.ApiServer.AppendHandlers(
+				// FetchCluster
+				RespondWithJSON(http.StatusOK, test.FormatClusterList([]*cmv1.Cluster{classicCluster})),
+				// describeClassicUpgrades — GetUpgradePolicies
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// describeClassicUpgrades — GetScheduledUpgrade
+				RespondWithJSON(http.StatusOK, emptyList("UpgradePolicy")),
+				// eligibility — GetLimitedSupportReasons returns server error
+				RespondWithJSON(http.StatusInternalServerError, `{"kind":"Error","reason":"internal"}`),
+			)
+			_, _, err := test.RunWithOutputCapture(runWithRuntimeCmd, testRuntime.RosaRuntime, Cmd)
+			// eligibility failure should warn, not propagate as error
+			Expect(err).To(BeNil())
 		})
 	})
 })
