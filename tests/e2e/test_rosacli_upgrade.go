@@ -331,6 +331,7 @@ var _ = Describe("Cluster Upgrade testing",
 				_, err = ocmResourceService.UpgradeOperatorRoles(
 					"-c", clusterID,
 					"--mode", "auto",
+					"--version", upgradingVersion,
 					"-y",
 				)
 				Expect(err).To(BeNil())
