@@ -5,7 +5,9 @@ package spotterminationqueue
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cloudformationtypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
@@ -25,6 +27,7 @@ type fakeAWSClient struct {
 	getRoleCallCount int
 	lastStackName    string
 	lastParams       map[string]string
+	onGetCFStack     func()
 }
 
 func (f *fakeAWSClient) CreateStackWithParamsTags(_ context.Context, _ string, stackName string,
@@ -40,6 +43,9 @@ func (f *fakeAWSClient) CreateStackWithParamsTags(_ context.Context, _ string, s
 
 func (f *fakeAWSClient) GetCFStack(_ context.Context, _ string) (*cloudformationtypes.Stack, error) {
 	f.getCallCount++
+	if f.onGetCFStack != nil {
+		f.onGetCFStack()
+	}
 	if f.getStackErr != nil {
 		return nil, f.getStackErr
 	}
@@ -209,6 +215,85 @@ var _ = Describe("stack spec helpers", func() {
 		})
 		Expect(err).To(MatchError(ContainSubstring("failed to create spot termination stack")))
 		Expect(fakeClient.getCallCount).To(Equal(0))
+	})
+
+	It("stops polling promptly when the caller's context is canceled", func() {
+		// See guidelines/context-conventions.md: a retry or polling loop
+		// must select on ctx.Done() rather than block on a bare time.Sleep,
+		// so a canceled caller context is honored instead of outliving it.
+		stack := &cloudformationtypes.Stack{
+			StackStatus: cloudformationtypes.StackStatusCreateInProgress,
+		}
+		fakeClient := &fakeAWSClient{
+			region: "us-east-1",
+			stacks: []*cloudformationtypes.Stack{stack},
+		}
+
+		// Canceled up front rather than via a timed goroutine: the fake
+		// client never reports a terminal status, so the only way
+		// CreateQueue can return at all is by observing ctx.Done() on the
+		// loop's first iteration. This keeps the test deterministic
+		// instead of racing a real sleep against CI scheduling jitter.
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		start := time.Now()
+		_, err := NewService(fakeClient).CreateQueue(ctx, CreateInput{
+			Name:                      "demo",
+			NodePoolManagementRoleArn: "arn:aws:iam::123456789012:role/example-role",
+			Mode:                      "auto",
+			Region:                    "us-east-1",
+		})
+		elapsed := time.Since(start)
+
+		Expect(errors.Is(err, context.Canceled)).To(BeTrue(),
+			"CreateQueue must return context.Canceled when the caller context is already canceled")
+		// The poll interval is 5s; returning near-instantly guards against
+		// a regression back to a bare time.Sleep that ignores ctx.Done().
+		Expect(elapsed).To(BeNumerically("<", 1*time.Second),
+			"CreateQueue must return promptly on ctx.Done instead of waiting for the 5s poll interval")
+	})
+
+	It("stops polling promptly when the caller's context is canceled mid-poll", func() {
+		// A context canceled before the call starts can't tell a real
+		// select{ctx.Done(), time.After} loop apart from a weaker one that
+		// only checks ctx.Err() once per iteration before sleeping: both
+		// return immediately when ctx is already canceled going in. This
+		// test establishes the wait boundary deterministically, via a hook
+		// that cancels from inside the fake client's first GetCFStack call
+		// rather than guessing at a fixed delay: by the time the loop
+		// reaches its select, ctx is already canceled, but only after a
+		// real poll iteration has happened on a live context.
+		stack := &cloudformationtypes.Stack{
+			StackStatus: cloudformationtypes.StackStatusCreateInProgress,
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		fakeClient := &fakeAWSClient{
+			region: "us-east-1",
+			stacks: []*cloudformationtypes.Stack{stack},
+			onGetCFStack: func() {
+				cancel()
+			},
+		}
+
+		start := time.Now()
+		_, err := NewService(fakeClient).CreateQueue(ctx, CreateInput{
+			Name:                      "demo",
+			NodePoolManagementRoleArn: "arn:aws:iam::123456789012:role/example-role",
+			Mode:                      "auto",
+			Region:                    "us-east-1",
+		})
+		elapsed := time.Since(start)
+
+		Expect(fakeClient.getCallCount).To(BeNumerically(">=", 1),
+			"the cancellation hook must fire from a real GetCFStack call, not before one happens")
+		Expect(errors.Is(err, context.Canceled)).To(BeTrue(),
+			"CreateQueue must return context.Canceled when the context is canceled mid-poll")
+		// The poll interval is 5s; returning well before that guards
+		// against a regression that checks ctx.Err() only once per
+		// iteration instead of racing the wait itself against ctx.Done().
+		Expect(elapsed).To(BeNumerically("<", 2*time.Second),
+			"CreateQueue must return promptly once ctx is canceled mid-wait, not wait out the 5s interval")
 	})
 
 	It("fails when describing the created stack returns an error", func() {

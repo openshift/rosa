@@ -197,6 +197,7 @@ around them.
 | Domain types and validation | `pkg/` | `machinepool.MachinePool`, `ValidateLabels` |
 | Shared error types (CLI/core boundary) | `pkg/` | `errors.ValidationError` |
 | Shared progress/warning event types (CLI/core boundary) | `pkg/` | `status.Observer`, `status.ProgressEvent`, `status.Warning` |
+| `context.Context` ownership and propagation | `pkg/rosa` (root), every layer (propagation) | `rosa.DefaultRunner`'s `context.Background()`; see [context-conventions.md](context-conventions.md) |
 | Constants (tag keys, property keys, env var names) | `pkg/` | `aws/tags`, `properties`, `constants` |
 | AWS SDK operations | `internal/core/` | `aws.Client.CreateRole(...)` |
 | OCM API operations | `internal/core/` | `ocm.Client.CreateCluster(...)` |
@@ -287,6 +288,13 @@ all new code immediately, and to modified code as scope permits:
    Configuration is passed as parameters.
 5. **Display strings are not data.** Functions that need to communicate structured
    results return structs, slices, or maps. The CLI layer formats them for display.
+6. **Workflows propagate the caller's `context.Context`, never their own.** A
+   core layer function accepts `ctx` as its first parameter and passes it (or
+   a `context.With*`-derived child) to every downstream call, instead of
+   substituting `context.Background()`/`context.TODO()`. See
+   [context-conventions.md](context-conventions.md) for the full ownership
+   and propagation contract, including the cancellation-respecting shape a
+   retry or polling loop must take.
 
 ### Import Direction
 

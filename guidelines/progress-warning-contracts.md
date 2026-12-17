@@ -197,7 +197,10 @@ anything else) its own parameter too:
 > Everything else rides on `ctx`.**
 
 Cancellation and deadlines are already `ctx`'s job in idiomatic Go
-(`ctx.Done()`), and a future tracing span would be retrieved the same way
+(`ctx.Done()`); see [context-conventions.md](context-conventions.md) for the
+full ownership and propagation contract that implies, including the
+cancellation-respecting shape a retry or polling loop must take. A future
+tracing span would be retrieved the same way
 `pkg/log`'s structured logger already is: `log.FromContext(ctx)` /
 `trace.SpanFromContext(ctx)`, with zero signature changes, because nobody
 writes a test asserting "a trace span was started" as a correctness
