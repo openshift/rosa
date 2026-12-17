@@ -60,13 +60,18 @@ var Cmd = &cobra.Command{
 	Use:     "account-roles",
 	Aliases: []string{"accountroles", "roles", "policies"},
 	Short:   "Create account-wide Identity and Access Management (IAM) roles before creating your cluster.",
-	Long:    "Create account-wide Identity and Access Management (IAM) roles before creating your cluster.",
+	Long: "Create account-wide Identity and Access Management (IAM) roles before creating your cluster.\n\n" +
+		"With Platform API v2, prepare only the installer role using --prefix, --path and --mode auto. " +
+		"The service supplies the trust configuration and ExternalId; other role and policy options are unsupported.",
 	Example: `  # Create default account roles for ROSA clusters using STS
   rosa create account-roles
 
   # Create account roles with a specific permissions boundary
-  rosa create account-roles --permissions-boundary arn:aws:iam::123456789012:policy/perm-boundary`,
-	Run:  run,
+  rosa create account-roles --permissions-boundary arn:aws:iam::123456789012:policy/perm-boundary
+
+  # Prepare the installer role for the Platform API v2 PoC
+  rosa create account-roles --seaplane-url <ephemeral-api-url> --prefix Example --mode auto --yes`,
+	Run:  dispatch,
 	Args: cobra.NoArgs,
 }
 
