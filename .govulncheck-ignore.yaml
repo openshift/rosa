@@ -9,22 +9,5 @@
 # - module: The exact module path where the vulnerability exists
 # - reason: Why this vulnerability is accepted
 
-ignored_vulnerabilities:
-  - id: GO-2026-7037
-    module: stdlib
-    reason: "Real advisory with no proven call path, not a false positive: only the binary scan reports it, and that scan performs no call-path analysis. The vulnerable mime/multipart (ReadForm, FileName, FormName) and net/http form-parsing (ParseForm, ParseMultipartForm, FormValue, FormFile, MultipartReader, PostFormValue) symbols are present in the linked rosa binary; net/http/httputil is present at package level only, with no vulnerable symbol. Source mode resolves no call path into any of them. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. This entry matches on ID and module alone, so it would also silence a future source-reachable finding; revisit it if ROSA starts parsing multipart or form input, or starts running a ReverseProxy. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
-  - id: GO-2026-7038
-    module: stdlib
-    reason: "Reported by both scans; the source scan additionally resolves call paths into the vulnerable encoding/json and encoding/json/v2 error-construction code, from both decode (json.Unmarshal, Decoder.Decode) and marshal (json/v2.Marshal, MarshalEncode) entry points. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
-  - id: GO-2026-7039
-    module: stdlib
-    reason: "Real advisory with no proven call path, not a false positive: only the binary scan reports it, and that scan performs no call-path analysis. The vulnerable mime/multipart Content-Disposition parsing symbols (ReadForm, FileName, FormName) are present in the linked rosa binary, but source mode resolves no call path into them. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. This entry matches on ID and module alone, so it would also silence a future source-reachable finding; revisit it if ROSA starts parsing multipart or form input. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
-  - id: GO-2026-7049
-    module: stdlib
-    reason: "Reported by both scans; the source scan additionally resolves a call path into the vulnerable net/http client code. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
-  - id: GO-2026-7051
-    module: stdlib
-    reason: "Reported by both scans; the source scan additionally resolves a call path into the vulnerable net/http IDNA host processing code. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
-  - id: GO-2026-7052
-    module: stdlib
-    reason: "Reported by both scans; the source scan additionally matches symbols the advisory lists for net/http/httputil (DumpRequest, DumpResponse) and the bundled net/http/internal/http2. The underlying defect is trailer deduplication in ReverseProxy, which ROSA does not run. Fixed in Go 1.27.5. CI builds and scans with Go 1.27.4, the Go bundled in the pinned ubi10/go-toolset image used by Dockerfile.clients, which sets GOTOOLCHAIN=local so the go.mod toolchain directive cannot pull a newer one. Remove this exception once CI builds and scans with a Go toolchain that contains the Go 1.27.5 fixes."
+# No vulnerabilities are currently ignored.
+ignored_vulnerabilities: []

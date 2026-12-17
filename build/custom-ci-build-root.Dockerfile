@@ -5,7 +5,7 @@
 #
 # ci-operator clones the repository into pipeline:src on top of this image.
 # Do not copy source or warm caches here.
-FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796900342
+FROM registry.access.redhat.com/ubi10/go-toolset:1.27.5
 # The pipeline:src build runs clonerefs as the image user to create /go, which
 # the go-toolset default user (1001) cannot do.
 USER root
@@ -13,11 +13,11 @@ USER root
 # at run time when it is missing. git is already in the base image.
 RUN dnf install -y --setopt=install_weak_deps=False --nodocs jq && \
     dnf clean all
-# Fail the build unless the bundled Go is go1.27.4, the go.mod toolchain.
+# Fail the build unless the bundled Go is go1.27.5, the go.mod toolchain.
 # Update the expected version together with the FROM tag.
 RUN go_version="$(GOTOOLCHAIN=local go version)" && \
     echo "${go_version}" && \
     case "${go_version}" in \
-      "go version go1.27.4 "*) ;; \
-      *) echo "expected go1.27.4 from the base image" >&2; exit 1 ;; \
+      "go version go1.27.5 "*) ;; \
+      *) echo "expected go1.27.5 from the base image" >&2; exit 1 ;; \
     esac
