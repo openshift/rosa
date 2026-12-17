@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/openshift/rosa/tests/utils/exec/rosacli"
 	"github.com/openshift/rosa/tests/utils/helper"
 )
 
@@ -65,6 +66,53 @@ var _ = Describe("waitForSubnetsVisible", func() {
 			}
 		}
 		err := waitForSubnetsVisible(ctx, []string{"subnet-aaa"}, checker)
+		Expect(err).To(HaveOccurred())
+	})
+})
+
+var _ = Describe("zStreamSourceCandidates", func() {
+	versionList := func(rawVersions ...string) *rosacli.OpenShiftVersionTableList {
+		versions := []*rosacli.OpenShiftVersionTableOutput{}
+		for _, rawVersion := range rawVersions {
+			versions = append(versions, &rosacli.OpenShiftVersionTableOutput{Version: rawVersion})
+		}
+		return &rosacli.OpenShiftVersionTableList{OpenShiftVersions: versions}
+	}
+
+	rawVersions := func(versions *rosacli.OpenShiftVersionTableList) []string {
+		selected := []string{}
+		for _, version := range versions.OpenShiftVersions {
+			selected = append(selected, version.Version)
+		}
+		return selected
+	}
+
+	It("bounds a classic candidate to the supported major", func() {
+		candidates, err := zStreamSourceCandidates(versionList("5.0.4", "4.20.3", "4.19.17"), false)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(rawVersions(candidates)).To(Equal([]string{"4.20.3", "4.19.17"}))
+	})
+
+	It("keeps the whole catalog for a hosted control plane", func() {
+		catalog := versionList("5.0.4", "4.20.3")
+
+		candidates, err := zStreamSourceCandidates(catalog, true)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(candidates).To(BeIdenticalTo(catalog))
+	})
+
+	It("returns no classic candidate when the catalog has none in the supported major", func() {
+		candidates, err := zStreamSourceCandidates(versionList("5.0.4"), false)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(candidates.OpenShiftVersions).To(BeEmpty())
+	})
+
+	It("reports a catalog version it cannot read instead of dropping it", func() {
+		_, err := zStreamSourceCandidates(versionList("not-a-version"), false)
+
 		Expect(err).To(HaveOccurred())
 	})
 })

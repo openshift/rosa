@@ -100,7 +100,13 @@ func (rh *resourcesHandler) PrepareVersion(versionRequirement string,
 				if err != nil {
 					return nil, err
 				}
-				for _, v := range sortedVersions.OpenShiftVersions {
+				candidateVersions, err := zStreamSourceCandidates(sortedVersions, hcp)
+				if err != nil {
+					return nil, err
+				}
+				log.Logger.Infof("Got %d z-stream source candidates out of %d catalog versions",
+					candidateVersions.Len(), sortedVersions.Len())
+				for _, v := range candidateVersions.OpenShiftVersions {
 					_, zStream, err := rh.CheckAvailableUpgrade(v.Version, hcp)
 					if err != nil {
 						return nil, err
@@ -115,6 +121,26 @@ func (rh *resourcesHandler) PrepareVersion(versionRequirement string,
 		}
 	}
 	return nil, fmt.Errorf("not supported version requirement: %s", versionRequirement)
+}
+
+// zStreamSourceCandidates narrows the catalog to the versions a z-stream profile
+// may create its cluster from, keeping the order it was given.
+//
+// Classic patch-upgrade coverage exists to exercise the customer-supported
+// upgrade path, so a Classic candidate is bounded to
+// constants.ClassicZStreamSourceMajorVersion: without that bound the newest
+// catalog entry advertising a z-stream target is taken whatever major it belongs
+// to. Only the major is bounded, so every minor of it stays selectable. HCP
+// keeps the full catalog, as does production selection, which does not reach
+// here.
+func zStreamSourceCandidates(
+	versionList *rosacli.OpenShiftVersionTableList,
+	hcp bool,
+) (*rosacli.OpenShiftVersionTableList, error) {
+	if hcp {
+		return versionList, nil
+	}
+	return versionList.FilterVersionsSameMajor(constants.ClassicZStreamSourceMajorVersion)
 }
 
 // productForTopology returns the OCM product to query for the given topology.

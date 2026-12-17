@@ -467,3 +467,150 @@ var _ = Describe("Advertised upgrade targets", func() {
 		Expect(err).To(MatchError(ContainSubstring("upgrade target 504 of unexpected type")))
 	})
 })
+
+var _ = Describe("Cluster upgrade completion wait", func() {
+	const clusterID = testClusterID
+
+	descriptions := func(items ...*ClusterDescription) func() (*ClusterDescription, error) {
+		index := 0
+		return func() (*ClusterDescription, error) {
+			description := items[min(index, len(items)-1)]
+			index++
+			return description, nil
+		}
+	}
+
+	It("returns once the cluster runs the target version and is ready", func() {
+		getDescription := descriptions(
+			&ClusterDescription{OpenshiftVersion: "4.19.12", State: constants.Ready},
+			&ClusterDescription{OpenshiftVersion: "4.19.14", State: "installing"},
+			&ClusterDescription{OpenshiftVersion: " 4.19.14 ", State: " ready "},
+		)
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Millisecond, time.Minute, getDescription)
+
+		Expect(err).ToNot(HaveOccurred())
+	})
+
+	It("uses the default poll values when interval and timeout are non-positive", func() {
+		getDescription := descriptions(
+			&ClusterDescription{OpenshiftVersion: "4.19.12", State: constants.Ready},
+		)
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", 0, 0, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring(
+			fmt.Sprintf("timeout after %s", defaultUpgradeCompletionPollTimeout))))
+	})
+
+	It("keeps waiting while the cluster is ready on the version it started from", func() {
+		getDescription := descriptions(
+			&ClusterDescription{OpenshiftVersion: "4.19.12", State: constants.Ready},
+		)
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Millisecond, 20*time.Millisecond, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring("timeout")))
+		Expect(err).To(MatchError(ContainSubstring(`last observed version "4.19.12" in state "ready"`)))
+		Expect(err).To(MatchError(ContainSubstring("upgrade to 4.19.14")))
+	})
+
+	It("reports the last state when the cluster reaches the target but never returns to ready", func() {
+		getDescription := descriptions(
+			&ClusterDescription{OpenshiftVersion: "4.19.14", State: "installing"},
+		)
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Millisecond, 20*time.Millisecond, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring(`last observed version "4.19.14" in state "installing"`)))
+	})
+
+	It("keeps polling through a failed read and reports it on timeout", func() {
+		getDescription := func() (*ClusterDescription, error) {
+			return nil, fmt.Errorf("describe failed")
+		}
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Millisecond, 20*time.Millisecond, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring("last error: describe failed")))
+		Expect(err).To(MatchError(ContainSubstring(`last observed version "unknown" in state "unknown"`)))
+	})
+
+	It("does not report a read failure it recovered from", func() {
+		calls := 0
+		getDescription := func() (*ClusterDescription, error) {
+			calls++
+			if calls == 1 {
+				return nil, fmt.Errorf("describe failed")
+			}
+			return &ClusterDescription{OpenshiftVersion: "4.19.12", State: constants.Ready}, nil
+		}
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Millisecond, 20*time.Millisecond, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring(`last observed version "4.19.12" in state "ready"`)))
+		Expect(err).ToNot(MatchError(ContainSubstring("last error")))
+	})
+
+	It("recovers after a failed read", func() {
+		calls := 0
+		getDescription := func() (*ClusterDescription, error) {
+			calls++
+			if calls == 1 {
+				return nil, fmt.Errorf("describe failed")
+			}
+			return &ClusterDescription{OpenshiftVersion: "4.19.14", State: constants.Ready}, nil
+		}
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Millisecond, time.Minute, getDescription)
+
+		Expect(err).ToNot(HaveOccurred())
+	})
+
+	It("stops waiting when the cluster reaches a state it cannot recover from", func() {
+		getDescription := descriptions(
+			&ClusterDescription{
+				OpenshiftVersion:      "4.19.12",
+				State:                 constants.Error,
+				ProvisioningErrorCode: "OCM3999",
+			},
+		)
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Minute, time.Hour, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring("cannot complete its upgrade to 4.19.14")))
+		Expect(err).To(MatchError(ContainSubstring("OCM3999")))
+	})
+
+	It("stops waiting when the cluster is gone", func() {
+		getDescription := func() (*ClusterDescription, error) {
+			return nil, fmt.Errorf("There is no cluster with identifier or name '%s'", clusterID)
+		}
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Minute, time.Hour, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring("not found while waiting for its upgrade to complete")))
+	})
+
+	It("stops waiting when no cluster description is returned", func() {
+		getDescription := func() (*ClusterDescription, error) {
+			return nil, nil
+		}
+
+		err := waitForClusterUpgradeCompleted(clusterID, "4.19.14", time.Minute, time.Hour, getDescription)
+
+		Expect(err).To(MatchError(ContainSubstring("no cluster description found")))
+	})
+
+	It("fails fast without a cluster ID", func() {
+		err := waitForClusterUpgradeCompleted("  ", "4.19.14", time.Millisecond, time.Minute, nil)
+
+		Expect(err).To(MatchError(ContainSubstring("cluster ID is required")))
+	})
+
+	It("fails fast without a target version", func() {
+		err := waitForClusterUpgradeCompleted(clusterID, "  ", time.Millisecond, time.Minute, nil)
+
+		Expect(err).To(MatchError(ContainSubstring("target version is required")))
+	})
+})

@@ -7,6 +7,7 @@ const (
 	Yes                    = "Yes"
 	No                     = "No"
 	YStreamPreviousVersion = "y-1"
+	ZStreamPreviousVersion = "z-1"
 	TrueString             = "true"
 )
 
