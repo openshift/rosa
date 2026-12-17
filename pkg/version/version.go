@@ -86,5 +86,14 @@ func (v rosaVersion) IsLatest(version string) (*goVer.Version, bool, error) {
 }
 
 func ShouldRunCheck(cmd *cobra.Command) bool {
-	return !slices.Contains([]string{"version", "rosa-client"}, cmd.Use) && !output.HasFlag()
+	return !slices.Contains([]string{"version", "rosa-client"}, cmd.Use) && !isClusterTokenCommand(cmd) &&
+		!output.HasFlag()
+}
+
+// isClusterTokenCommand reports whether cmd is `rosa create token`. kubectl runs
+// it as a credential plugin on every command, so it skips the check's network
+// call and prints nothing beyond its ExecCredential. The top-level `rosa token`
+// is a different command and keeps the check.
+func isClusterTokenCommand(cmd *cobra.Command) bool {
+	return cmd.Name() == "token" && cmd.HasParent() && cmd.Parent().Name() == "create"
 }

@@ -23,6 +23,7 @@ children:
     - name: external-auth-provider
     - name: iamserviceaccount
     - name: image-mirror
+    - name: kubeconfig
     - name: kubeletconfig
     - name: log-forwarder
     - name: machinepool
@@ -31,6 +32,7 @@ children:
     - name: oidc-provider
     - name: operator-roles
     - name: managed-service
+    - name: token
     - name: tuning-configs
     - name: user-role
     - name: decision
