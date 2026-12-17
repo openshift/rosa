@@ -605,3 +605,55 @@ var _ = Describe("HighestAvailableUpgradeInRange", func() {
 		Expect(highest).To(BeEmpty())
 	})
 })
+
+var _ = Describe("FilterVersionsSameMajor", func() {
+	versionList := func(rawVersions ...string) *OpenShiftVersionTableList {
+		versions := []*OpenShiftVersionTableOutput{}
+		for _, rawVersion := range rawVersions {
+			versions = append(versions, &OpenShiftVersionTableOutput{Version: rawVersion})
+		}
+		return &OpenShiftVersionTableList{OpenShiftVersions: versions}
+	}
+
+	rawVersions := func(versions *OpenShiftVersionTableList) []string {
+		selected := []string{}
+		for _, version := range versions.OpenShiftVersions {
+			selected = append(selected, version.Version)
+		}
+		return selected
+	}
+
+	It("keeps every minor of the given major, in the order it was given", func() {
+		filtered, err := versionList("5.0.4", "4.21.0", "4.20.3", "4.18.25").FilterVersionsSameMajor(4)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(rawVersions(filtered)).To(Equal([]string{"4.21.0", "4.20.3", "4.18.25"}))
+	})
+
+	It("keeps a pre-release of the given major", func() {
+		filtered, err := versionList("4.21.0-rc.1").FilterVersionsSameMajor(4)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(rawVersions(filtered)).To(Equal([]string{"4.21.0-rc.1"}))
+	})
+
+	It("returns an empty list when no version matches", func() {
+		filtered, err := versionList("5.0.4", "5.0.3").FilterVersionsSameMajor(4)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(filtered.OpenShiftVersions).To(BeEmpty())
+	})
+
+	It("returns an empty list for an empty catalog", func() {
+		filtered, err := versionList().FilterVersionsSameMajor(4)
+
+		Expect(err).ToNot(HaveOccurred())
+		Expect(filtered.OpenShiftVersions).To(BeEmpty())
+	})
+
+	It("fails when a listed version is not valid semver", func() {
+		_, err := versionList("4.20.3", "not-a-version").FilterVersionsSameMajor(4)
+
+		Expect(err).To(HaveOccurred())
+	})
+})

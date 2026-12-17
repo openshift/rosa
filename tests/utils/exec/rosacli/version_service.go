@@ -428,6 +428,33 @@ func (vl *OpenShiftVersionTableList) FilterVersionsEqualOrHigherThan(
 	}, nil
 }
 
+// FilterVersionsSameMajor keeps the entries of the given major version and
+// returns them as a new `OpenShiftVersionTableList`, in the order of the list it
+// was called on.
+//
+// It is meant for bounding a search to one major version while leaving every
+// minor of it selectable, which is what a stream-relative version requirement
+// needs: pinning a minor would stop the list from following the catalog. It
+// returns an error when a listed version is not valid semver, like its sibling
+// filters, so an entry is never dropped without being reported.
+func (vl *OpenShiftVersionTableList) FilterVersionsSameMajor(
+	major int64) (*OpenShiftVersionTableList, error) {
+	var filteredVersions []*OpenShiftVersionTableOutput
+	for _, listedVersion := range vl.OpenShiftVersions {
+		listedSemVer, err := semver.NewVersion(listedVersion.Version)
+		if err != nil {
+			return nil, err
+		}
+		if listedSemVer.Major() == major {
+			filteredVersions = append(filteredVersions, listedVersion)
+		}
+	}
+
+	return &OpenShiftVersionTableList{
+		OpenShiftVersions: filteredVersions,
+	}, nil
+}
+
 func (vl *OpenShiftVersionTableList) DefaultVersion() (defaultVersion *OpenShiftVersionTableOutput) {
 	for _, version := range vl.OpenShiftVersions {
 		if version.Default == "yes" {

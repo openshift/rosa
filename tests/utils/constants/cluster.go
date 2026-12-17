@@ -55,6 +55,13 @@ const (
 	Delayed   = "delayed"
 )
 
+// ClassicZStreamSourceMajorVersion is the OpenShift major version a Classic
+// z-stream profile creates its cluster from. Classic patch-upgrade coverage
+// exists to exercise the customer-supported upgrade path, so the resolver is
+// bounded to that major instead of following the catalog across majors. Only
+// the major is bounded: every minor of it stays selectable.
+const ClassicZStreamSourceMajorVersion int64 = 4
+
 // version pattern supported for the CI
 var (
 	VersionLatestPattern     = regexp.MustCompile("latest")

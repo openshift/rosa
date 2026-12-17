@@ -528,3 +528,211 @@ State Message:                     Upgrade policy defined, pending scheduling
 		})
 	})
 })
+
+var _ = Describe("Z-stream upgrade discovery helpers", func() {
+	Describe("FindZStreamUpgrade", func() {
+		It("prefers the recommended target inside the cluster minor", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.19.14", Notes: ""},
+					{Version: "4.19.17", Notes: "recommended"},
+					{Version: "4.19.19", Notes: ""},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.17"))
+		})
+
+		It("falls back to the first eligible target when none is recommended", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.19.14", Notes: ""},
+					{Version: "4.19.17", Notes: ""},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.14"))
+		})
+
+		It("takes the printed order, not the lowest eligible patch", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.19.19", Notes: ""},
+					{Version: "4.19.14", Notes: ""},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.19"))
+		})
+
+		It("orders a pre-release below the release it precedes", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "4.19.14"}},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.14-rc.1")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.14"))
+		})
+
+		It("does not offer a pre-release of the version the cluster already runs", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "4.19.14-rc.1"}},
+			}
+
+			_, err := upgradeVersionList.FindZStreamUpgrade("4.19.14")
+
+			Expect(err).To(MatchError(ContainSubstring("no z-stream upgrade target is advertised")))
+		})
+
+		It("ignores a recommended target that is not a patch upgrade of the cluster minor", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.20.3", Notes: "recommended"},
+					{Version: "4.19.17", Notes: ""},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.17"))
+		})
+
+		It("reads the recommended marker next to scheduling information", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.19.14", Notes: ""},
+					{Version: "4.19.17", Notes: "recommended - scheduled for 2026-12-17 09:00 UTC"},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.17"))
+		})
+
+		It("skips the version the cluster already runs and every older patch", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.19.10", Notes: ""},
+					{Version: "4.19.12", Notes: "recommended"},
+					{Version: "4.19.13", Notes: ""},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.13"))
+		})
+
+		It("skips targets of another minor", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "4.18.20", Notes: ""},
+					{Version: "4.20.0", Notes: ""},
+				},
+			}
+
+			_, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).To(MatchError(ContainSubstring("no z-stream upgrade target is advertised")))
+		})
+
+		It("skips targets of another major", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "5.19.14", Notes: "recommended"}},
+			}
+
+			_, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).To(MatchError(ContainSubstring("no z-stream upgrade target is advertised")))
+		})
+
+		It("reports the advertised targets when none of them is eligible", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "4.20.0", Notes: ""}},
+			}
+
+			_, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).To(MatchError(ContainSubstring("4.19.12")))
+			Expect(err).To(MatchError(ContainSubstring("[4.20.0]")))
+		})
+
+		It("fails when no upgrade target is advertised at all", func() {
+			_, err := UpgradeVersionList{}.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).To(MatchError(ContainSubstring("no z-stream upgrade target is advertised")))
+		})
+
+		It("ignores blank rows and surrounding spaces", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{
+					{Version: "   "},
+					{Version: " 4.19.14 ", Notes: ""},
+				},
+			}
+
+			upgradingVersion, err := upgradeVersionList.FindZStreamUpgrade(" 4.19.12 ")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).To(Equal("4.19.14"))
+		})
+
+		It("fails when the cluster version cannot be parsed", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "4.19.14"}},
+			}
+
+			_, err := upgradeVersionList.FindZStreamUpgrade("z-1")
+
+			Expect(err).To(MatchError(ContainSubstring("failed to parse cluster version")))
+		})
+
+		It("fails when an advertised target cannot be parsed", func() {
+			upgradeVersionList := UpgradeVersionList{
+				UpgradeVersions: []UpgradeVersion{{Version: "not-a-version"}},
+			}
+
+			_, err := upgradeVersionList.FindZStreamUpgrade("4.19.12")
+
+			Expect(err).To(MatchError(ContainSubstring("failed to parse upgrade version")))
+		})
+	})
+
+	Describe("IsCancellableUpgradeState", func() {
+		It("reports an upgrade that has not started yet as cancellable", func() {
+			Expect(IsCancellableUpgradeState("pending")).To(BeTrue())
+			Expect(IsCancellableUpgradeState("scheduled")).To(BeTrue())
+		})
+
+		It("reports an upgrade that is no longer waiting to run as not cancellable", func() {
+			Expect(IsCancellableUpgradeState("started")).To(BeFalse())
+			Expect(IsCancellableUpgradeState("delayed")).To(BeFalse())
+			Expect(IsCancellableUpgradeState("completed")).To(BeFalse())
+			Expect(IsCancellableUpgradeState("failed")).To(BeFalse())
+			Expect(IsCancellableUpgradeState("cancelled")).To(BeFalse())
+		})
+
+		It("reads the state regardless of case and surrounding spaces", func() {
+			Expect(IsCancellableUpgradeState("  Scheduled ")).To(BeTrue())
+		})
+
+		It("reports a missing state as not cancellable", func() {
+			Expect(IsCancellableUpgradeState("")).To(BeFalse())
+		})
+	})
+})

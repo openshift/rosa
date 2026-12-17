@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Masterminds/semver"
 
+	"github.com/openshift/rosa/tests/utils/constants"
 	"github.com/openshift/rosa/tests/utils/helper"
 	"github.com/openshift/rosa/tests/utils/log"
 )
@@ -39,6 +41,7 @@ type UpgradeService interface {
 	ListUpgrades(flags ...string) (bytes.Buffer, error)
 	ReflectUpgradeVersionList(result bytes.Buffer) (upgradeVersionList UpgradeVersionList, err error)
 	DescribeUpgrade(clusterID string, flags ...string) (bytes.Buffer, error)
+	ReflectUpgradeDescription(result bytes.Buffer) (*UpgradeDescription, error)
 	DescribeUpgradeAndReflect(clusterID string) (*UpgradeDescription, error)
 	DeleteUpgrade(flags ...string) (bytes.Buffer, error)
 	Upgrade(flags ...string) (bytes.Buffer, error)
@@ -119,6 +122,65 @@ func (u UpgradeVersionList) FindNextMinorUpgrade(clusterVersion string) (string,
 		if fallback == "" {
 			fallback = version
 		}
+	}
+
+	return fallback, nil
+}
+
+// FindZStreamUpgrade returns the patch upgrade target to use for a cluster
+// running clusterVersion. Only the targets 'rosa list upgrades' advertised for
+// the cluster are considered, so the result is always a target the cluster can
+// actually be upgraded to. An eligible target shares the cluster's major and
+// minor version and is strictly newer, which keeps the selection a patch upgrade
+// and never a reschedule of the version already running or a move to another
+// minor. Ordering is read with semver, like ExpectedRecommendedUpgrades, so a
+// pre-release is ordered below the release it precedes instead of comparing
+// equal to it.
+//
+// A recommended eligible target wins; otherwise the first eligible target in the
+// order the command printed is taken, the same way FindNextMinorUpgrade breaks
+// ties. Having no eligible target is an error rather than an empty result: a
+// cluster offered no patch target cannot demonstrate patch upgrade coverage, so
+// the caller has to fail on it instead of carrying on with no target.
+func (u UpgradeVersionList) FindZStreamUpgrade(clusterVersion string) (string, error) {
+	clusterVersion = strings.TrimSpace(clusterVersion)
+	clusterSemVer, err := semver.NewVersion(clusterVersion)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse cluster version %q: %w", clusterVersion, err)
+	}
+
+	var fallback string
+	for _, upgradeVersion := range u.UpgradeVersions {
+		version := strings.TrimSpace(upgradeVersion.Version)
+		if version == "" {
+			continue
+		}
+
+		upgradeSemVer, parseErr := semver.NewVersion(version)
+		if parseErr != nil {
+			return "", fmt.Errorf("failed to parse upgrade version %q: %w", version, parseErr)
+		}
+
+		if upgradeSemVer.Major() != clusterSemVer.Major() ||
+			upgradeSemVer.Minor() != clusterSemVer.Minor() ||
+			!upgradeSemVer.GreaterThan(clusterSemVer) {
+			continue
+		}
+
+		if u.IsRecommended(version) {
+			return version, nil
+		}
+		if fallback == "" {
+			fallback = version
+		}
+	}
+
+	if fallback == "" {
+		return "", fmt.Errorf(
+			"no z-stream upgrade target is advertised for cluster version %q; advertised targets: %v",
+			clusterVersion,
+			u.Versions(),
+		)
 	}
 
 	return fallback, nil
@@ -243,6 +305,23 @@ func ExpectedRecommendedUpgrades(clusterVersion string, availableUpgrades []stri
 		allowedRecommended = append(allowedRecommended, highestInMinor)
 	}
 	return requiredRecommended, allowedRecommended, nil
+}
+
+// cancellableUpgradeStates are the upgrade policy states an upgrade can still be
+// cancelled from, because no upgrade has started running from the policy yet.
+// constants.Pending is the policy state for "defined but not scheduled yet"; it
+// shares its value with the cluster state of the same name. The remaining policy
+// states describe an upgrade that started, is running late, finished, failed or
+// was already cancelled, and none of those is cancelled by cleanup.
+var cancellableUpgradeStates = []string{constants.Pending, constants.Scheduled}
+
+// IsCancellableUpgradeState reports whether an upgrade policy in state is still
+// waiting to run and can therefore be cancelled. Cleanup uses it so that an
+// upgrade a failed run left scheduled is removed, while an upgrade that already
+// started or finished is left alone: cancelling it is rejected, which would turn
+// the cleanup of a run that behaved correctly into a failure.
+func IsCancellableUpgradeState(state string) bool {
+	return slices.Contains(cancellableUpgradeStates, strings.ToLower(strings.TrimSpace(state)))
 }
 
 // describedUpgradeVersion matches the version line of an upgrade block printed by

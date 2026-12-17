@@ -22,6 +22,20 @@ import (
 	"github.com/openshift/rosa/tests/utils/log"
 )
 
+const (
+	// defaultUpgradeCompletionPollInterval and defaultUpgradeCompletionPollTimeout
+	// are the fallbacks used when a caller passes no polling budget. They are
+	// deliberately short so that an unset budget fails fast instead of holding a
+	// suite open; callers waiting on a real upgrade pass their own values.
+	defaultUpgradeCompletionPollInterval = time.Second
+	defaultUpgradeCompletionPollTimeout  = time.Second
+
+	// unknownUpgradeObservation is reported for a cluster value that was never
+	// read, so a timeout says the cluster was never described instead of
+	// suggesting it reported an empty version or state.
+	unknownUpgradeObservation = "unknown"
+)
+
 type ClusterService interface {
 	ResourcesCleaner
 
@@ -61,6 +75,15 @@ type ClusterService interface {
 	// PrepareClusterForYStreamUpgrade ensures the cluster points at the next-minor
 	// channel and returns the version/channel context needed for y-stream tests.
 	PrepareClusterForYStreamUpgrade(clusterID string, channelGroup string) (*YStreamUpgradePreparation, error)
+	// WaitForClusterUpgradeCompleted waits until the cluster reports targetVersion
+	// and is ready again, which is what makes a scheduled upgrade an upgrade the
+	// cluster actually completed.
+	WaitForClusterUpgradeCompleted(
+		clusterID string,
+		targetVersion string,
+		waitInterval time.Duration,
+		waitTimeout time.Duration,
+	) error
 }
 
 type clusterService struct {
@@ -796,6 +819,141 @@ func evaluateReadyClusterState(clusterID string, description *ClusterDescription
 	}
 
 	return false, nil
+}
+
+// waitForClusterUpgradeCompleted polls getDescription until the cluster reports
+// targetVersion and the ready state. A scheduled upgrade only proves the policy
+// was accepted, so both conditions are required before an upgrade counts as one
+// the cluster actually completed.
+//
+// A failed read does not end the wait: a single transient command failure should
+// not discard an upgrade that is still progressing, so the failure is logged,
+// kept, and reported if the wait times out. A cluster that can no longer finish
+// the upgrade does end it, so a long budget is not spent on a cluster that is
+// gone or has stopped in a state evaluateReadyClusterState rejects; the wait
+// then reports that diagnosis instead of a timeout.
+//
+// The timeout names the expected target next to the last version and state
+// observed, so a cluster that did not finish inside the budget can be told apart
+// from one that stopped on another version or never returned to ready.
+func waitForClusterUpgradeCompleted(
+	clusterID string,
+	targetVersion string,
+	waitInterval time.Duration,
+	waitTimeout time.Duration,
+	getDescription func() (*ClusterDescription, error),
+) error {
+	clusterID = strings.TrimSpace(clusterID)
+	if clusterID == "" {
+		return fmt.Errorf("cluster ID is required when waiting for an upgrade to complete")
+	}
+
+	targetVersion = strings.TrimSpace(targetVersion)
+	if targetVersion == "" {
+		return fmt.Errorf(
+			"target version is required when waiting for the upgrade of cluster %s to complete",
+			clusterID,
+		)
+	}
+
+	lastVersion := unknownUpgradeObservation
+	lastState := unknownUpgradeObservation
+	var lastErr error
+	var terminalErr error
+
+	effectiveTimeout, pollErr := pollUntilDone(
+		waitInterval,
+		waitTimeout,
+		defaultUpgradeCompletionPollInterval,
+		defaultUpgradeCompletionPollTimeout,
+		func() bool {
+			description, err := getDescription()
+			if err != nil {
+				if isClusterNotFoundErr(clusterID, err) {
+					terminalErr = fmt.Errorf(
+						"cluster %s not found while waiting for its upgrade to complete: %w",
+						clusterID, err,
+					)
+					return true
+				}
+				lastErr = err
+				log.Logger.Warnf(
+					"Failed to describe cluster %s while waiting for its upgrade to complete: %v",
+					clusterID, err)
+				return false
+			}
+
+			lastErr = nil
+			if description == nil {
+				terminalErr = fmt.Errorf("no cluster description found for %s", clusterID)
+				return true
+			}
+
+			// The version and state are compared trimmed, so padding in the
+			// command output cannot silently hold the wait open. The state is
+			// read from a copy so that evaluateReadyClusterState sees the same
+			// trimmed value this function compares.
+			observed := *description
+			observed.OpenshiftVersion = strings.TrimSpace(observed.OpenshiftVersion)
+			observed.State = strings.TrimSpace(observed.State)
+			lastVersion, lastState = observed.OpenshiftVersion, observed.State
+
+			ready, stateErr := evaluateReadyClusterState(clusterID, &observed)
+			if stateErr != nil {
+				terminalErr = stateErr
+				return true
+			}
+
+			return ready && lastVersion == targetVersion
+		},
+	)
+
+	if terminalErr != nil {
+		return fmt.Errorf(
+			"cluster %s cannot complete its upgrade to %s: %w",
+			clusterID,
+			targetVersion,
+			terminalErr,
+		)
+	}
+
+	if pollErr == nil {
+		return nil
+	}
+
+	timeoutErr := fmt.Errorf(
+		"timeout after %s waiting for cluster %s to complete its upgrade to %s "+
+			"(last observed version %q in state %q): %w",
+		effectiveTimeout,
+		clusterID,
+		targetVersion,
+		lastVersion,
+		lastState,
+		pollErr,
+	)
+	if lastErr != nil {
+		return fmt.Errorf("%w: last error: %w", timeoutErr, lastErr)
+	}
+
+	return timeoutErr
+}
+
+func (c *clusterService) WaitForClusterUpgradeCompleted(
+	clusterID string,
+	targetVersion string,
+	waitInterval time.Duration,
+	waitTimeout time.Duration,
+) error {
+	clusterID = strings.TrimSpace(clusterID)
+	return waitForClusterUpgradeCompleted(
+		clusterID,
+		targetVersion,
+		waitInterval,
+		waitTimeout,
+		func() (*ClusterDescription, error) {
+			return c.DescribeClusterAndReflect(clusterID)
+		},
+	)
 }
 
 // Wait for cluster deleted

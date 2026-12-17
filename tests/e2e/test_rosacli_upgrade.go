@@ -33,6 +33,16 @@ const (
 
 	upgradeInProgressRetryInterval = 30 * time.Second
 	upgradeInProgressRetryTimeout  = 10 * time.Minute
+
+	// zStreamUpgradeCompletionInterval and zStreamUpgradeCompletionTimeout bound
+	// the wait for a Classic patch upgrade to land. The timeout leaves room for
+	// a control plane and worker roll while staying well inside the suite
+	// timeout the CI step sets, so a cluster that stalls fails this spec with
+	// the target and last observed state rather than taking the whole job down
+	// with it. The interval keeps the number of describe calls over that window
+	// low.
+	zStreamUpgradeCompletionInterval = 2 * time.Minute
+	zStreamUpgradeCompletionTimeout  = 90 * time.Minute
 )
 
 func prepareYStreamUpgradeVersion(
@@ -53,6 +63,30 @@ func prepareYStreamUpgradeVersion(
 		yStreamUpgradeWaitTimeout,
 	)
 	return upgradingVersion, err
+}
+
+// prepareZStreamUpgradeVersion picks the patch target for a z-stream upgrade out
+// of the upgrades the cluster currently advertises. A patch upgrade needs no
+// channel change, so unlike the y-stream path this only reads: the cluster is
+// already on the channel that carries the target. Having no eligible target is
+// an error, because a profile that cannot upgrade within its minor provides no
+// patch upgrade coverage and must not be reported as passing.
+func prepareZStreamUpgradeVersion(
+	clusterID string,
+	clusterVersion string,
+	upgradeService rosacli.UpgradeService,
+) (string, error) {
+	output, err := upgradeService.ListUpgrades("-c", clusterID)
+	if err != nil {
+		return "", err
+	}
+
+	upgradeVersionList, err := upgradeService.ReflectUpgradeVersionList(output)
+	if err != nil {
+		return "", err
+	}
+
+	return upgradeVersionList.FindZStreamUpgrade(clusterVersion)
 }
 
 // upgradeTargetsDiagnostic renders the cluster state an upgrade assertion is based
@@ -128,15 +162,36 @@ var _ = Describe("Cluster Upgrade testing",
 		})
 
 		AfterEach(func() {
-			if profile.Version == constants.YStreamPreviousVersion {
+			if profile.Version == constants.YStreamPreviousVersion ||
+				profile.Version == constants.ZStreamPreviousVersion {
 				By("Delete cluster upgrade if there is some scheduled upgrade existed")
 				output, err := upgradeService.DescribeUpgrade(clusterID)
 				Expect(err).ToNot(HaveOccurred())
 				if !strings.Contains(output.String(), "No scheduled upgrades for cluster") {
-					output, err = upgradeService.DeleteUpgrade("-c", clusterID, "-y")
-					Expect(err).ToNot(HaveOccurred())
-					Expect(output.String()).To(ContainSubstring(
-						"Successfully canceled scheduled upgrade on cluster '%s'", clusterID))
+					// An upgrade the case waited out has already run, so only an upgrade
+					// still waiting to run is cancelled here. Output the state cannot be
+					// read from falls back to cancelling, which is what this cleanup did
+					// before, so an unreadable description never leaves the rest of the
+					// cleanup below unrun.
+					upgradeState := ""
+					upgradeDescription, describeErr := upgradeService.ReflectUpgradeDescription(output)
+					if describeErr != nil {
+						log.Logger.Warnf("Could not read the upgrade state of cluster %s: %v",
+							clusterID, describeErr)
+					} else {
+						upgradeState = upgradeDescription.UpgradeState
+					}
+
+					if describeErr != nil || rosacli.IsCancellableUpgradeState(upgradeState) {
+						output, err = upgradeService.DeleteUpgrade("-c", clusterID, "-y")
+						Expect(err).ToNot(HaveOccurred())
+						Expect(output.String()).To(ContainSubstring(
+							"Successfully canceled scheduled upgrade on cluster '%s'", clusterID))
+					} else {
+						log.Logger.Infof(
+							"Leaving the upgrade of cluster %s in state %q alone, it is no longer cancellable",
+							clusterID, upgradeState)
+					}
 				}
 
 			}
@@ -168,8 +223,16 @@ var _ = Describe("Cluster Upgrade testing",
 			Expect(err).To(BeNil())
 			clusterVersion := jsonData.DigString("version", "raw_id")
 
-			if profile.Version != constants.YStreamPreviousVersion {
-				Skip("Skip this case as the version defined in profile is not y-1 for upgrading testing")
+			// The profile decides which upgrade this case covers: y-1 profiles upgrade
+			// across the minor, z-1 profiles upgrade to a later patch of the same minor.
+			// The patch upgrade is covered on Classic only, which is where it is the
+			// supported customer path.
+			isZStreamUpgrade := profile.Version == constants.ZStreamPreviousVersion
+			if profile.Version != constants.YStreamPreviousVersion && !isZStreamUpgrade {
+				Skip("Skip this case as the version defined in profile is not y-1 or z-1 for upgrading testing")
+			}
+			if isZStreamUpgrade && isHostedCP {
+				Skip("Skip this case as the z-stream upgrade coverage is defined for classic clusters")
 			}
 
 			By("Prepare arbitrary policies for testing")
@@ -285,14 +348,25 @@ var _ = Describe("Cluster Upgrade testing",
 				}
 
 			}
-			By("Prepare cluster for y-stream upgrade target discovery")
-			upgradingVersion, err := prepareYStreamUpgradeVersion(
-				clusterID,
-				profile.ChannelGroup,
-				clusterService,
-				upgradeService,
-			)
+			By("Prepare the cluster upgrade target")
+			var upgradingVersion string
+			if isZStreamUpgrade {
+				upgradingVersion, err = prepareZStreamUpgradeVersion(
+					clusterID,
+					clusterVersion,
+					upgradeService,
+				)
+			} else {
+				upgradingVersion, err = prepareYStreamUpgradeVersion(
+					clusterID,
+					profile.ChannelGroup,
+					clusterService,
+					upgradeService,
+				)
+			}
 			Expect(err).ToNot(HaveOccurred())
+			Expect(upgradingVersion).ToNot(BeEmpty(),
+				"no upgrade target was selected for cluster %s running %s", clusterID, clusterVersion)
 
 			By("Upgrade roles in auto mode")
 			ocmResourceService := rosaClient.OCMResource
@@ -359,11 +433,12 @@ var _ = Describe("Cluster Upgrade testing",
 			time.Sleep(3 * time.Minute)
 
 			By("Update cluster")
-			// TODO: Wait the upgrade ready. As upgrade profile can only be used for upgrade cluster one time,
-			// so both this case and another test case for upgrading cluster
-			// without arbitrary policies attach share this profile.
-			// It needs to add step to wait the cluster upgrade done
-			// and to check the `rosa describe/list upgrade` in both of these two case.
+			// The y-stream profile can only be used to upgrade its cluster once and is
+			// shared with the case that upgrades without arbitrary policies attached,
+			// so that path still stops at a scheduled upgrade.
+			// TODO: wait for the upgrade to finish on the y-stream profiles too, and
+			// check `rosa describe/list upgrade` there, once each of those two cases
+			// has a profile of its own.
 
 			output, err = upgradeService.UpgradeRetryingWhileUpdateInProgress(
 				upgradeInProgressRetryInterval,
@@ -379,6 +454,20 @@ var _ = Describe("Cluster Upgrade testing",
 			if !isHosted {
 				Expect(output.String()).To(ContainSubstring("are compatible with upgrade"))
 				Expect(output.String()).To(ContainSubstring("are already up-to-date"))
+			}
+
+			if isZStreamUpgrade {
+				// Scheduling alone does not show that the cluster can take the patch
+				// upgrade, so the z-stream profile waits for the cluster to run the
+				// target version and come back ready.
+				By("Wait for the cluster to complete the upgrade")
+				err = clusterService.WaitForClusterUpgradeCompleted(
+					clusterID,
+					upgradingVersion,
+					zStreamUpgradeCompletionInterval,
+					zStreamUpgradeCompletionTimeout,
+				)
+				Expect(err).ToNot(HaveOccurred())
 			}
 		})
 
