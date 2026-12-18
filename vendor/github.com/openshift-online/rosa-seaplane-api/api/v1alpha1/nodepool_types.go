@@ -141,6 +141,10 @@ type NodePoolSpec struct {
 
 // NodePoolStatus defines the observed state of a NodePool.
 type NodePoolStatus struct {
+	// Version is the observed OpenShift version of the worker pool.
+	// +optional
+	Version string `json:"version,omitempty"`
+
 	// Replicas is the latest observed number of nodes in the pool.
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`

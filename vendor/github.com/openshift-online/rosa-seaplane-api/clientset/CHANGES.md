@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.31 Dec 17 2026
+
+- ROSAENG-67411 | feat(api): issue AWS IAM cluster tokens
+- Simplify cluster upgrade scheduling and catalog configuration
+- Implement non-EOL cluster upgrade rules
+- Implement and test regional cluster upgrades
+
+
 ## 0.1.30 Dec 14 2026
 
 - ROSAENG-65209 | feat: expose list role policy mapping

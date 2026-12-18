@@ -28,9 +28,12 @@ limitations under the License.
 package seaplane
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
+	"github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
 	generatedclientset "github.com/openshift-online/rosa-seaplane-api/clientset/generated"
 	"github.com/openshift-online/rosa-seaplane-api/clientset/generated/scheme"
 	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
@@ -55,6 +58,19 @@ type Clientset struct {
 // Watch is disabled (returns ErrWatchNotSupported); use WaitUntil for polling-based waits.
 func (c *Clientset) SeaplaneV1alpha1() platform.V1alpha1PublicInterface {
 	return platform.NewV1alpha1PublicClient(c.generated.V1alpha1Public())
+}
+
+// ListChannels returns the regional release channels selectable by the caller.
+func (c *Clientset) ListChannels(ctx context.Context) (*public.ChannelListing, error) {
+	body, err := c.generated.V1alpha1Public().RESTClient().Get().Resource("channels").DoRaw(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var listing public.ChannelListing
+	if err := json.Unmarshal(body, &listing); err != nil {
+		return nil, fmt.Errorf("decode regional channels: %w", err)
+	}
+	return &listing, nil
 }
 
 // NewForConfig creates a Clientset from a Config, wiring AWS SigV4 authentication

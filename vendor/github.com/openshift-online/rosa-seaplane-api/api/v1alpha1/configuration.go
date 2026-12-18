@@ -9,9 +9,10 @@ import (
 // us to add granular markers to nested fields like machineConfig.
 // +seaplane:upstream-reduced-object=hypershiftv1beta1.ClusterConfiguration
 type ClusterConfiguration struct {
-	// authentication contains configuration for the cluster authentication.
-	// +k8s:openapi-gen=true
-	// +seaplane:write-mode=mutable
+	// authentication is platform-managed: the operator renders AWS IAM login.
+	// +k8s:openapi-gen=false
+	// +seaplane:write-mode=service-set
+	// +optional
 	Authentication *ClusterAuthentication `json:"authentication,omitempty"`
 
 	// featureGate contains the desired configuration for feature gates.
@@ -54,19 +55,15 @@ type ClusterConfiguration struct {
 	MachineConfig *MachineConfigSpec `json:"machineConfig,omitempty"`
 }
 
-// ClusterAuthentication contains the customer-configurable authentication settings.
+// ClusterAuthentication is the cluster authentication configuration, managed by the platform.
 // +kubebuilder:validation:XValidation:rule="!has(self.oidcProviders) || size(self.oidcProviders) == 0 || self.type == 'OIDC'",message="type must be OIDC when oidcProviders are configured"
 type ClusterAuthentication struct {
 	// type identifies the authentication mode. Set it to OIDC when configuring oidcProviders.
-	// +k8s:openapi-gen=true
-	// +seaplane:write-mode=mutable
 	// +optional
 	Type string `json:"type,omitempty"`
 
 	// oidcProviders are OIDC identity providers that can issue tokens for this cluster.
 	// At most one provider can be configured. Set type to OIDC to enable these providers.
-	// +k8s:openapi-gen=true
-	// +seaplane:write-mode=mutable
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=1

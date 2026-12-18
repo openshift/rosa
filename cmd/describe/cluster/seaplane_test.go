@@ -405,6 +405,26 @@ var _ = Describe("seaplaneClusterToString", func() {
 		Expect(out).To(ContainSubstring("Channel Group:              candidate"))
 	})
 
+	It("strips the version suffix from a full HostedCluster.Channel", func() {
+		out := seaplaneClusterToString(&v1alpha1.Cluster{
+			Spec: v1alpha1.ClusterSpec{
+				HostedCluster: v1alpha1.HostedClusterSpecPassthrough{Channel: "candidate-4.19"},
+			},
+			Status: v1alpha1.ClusterStatus{Version: "4.19.0"},
+		}, nil, nil)
+		Expect(out).To(ContainSubstring("Channel Group:              candidate\n"))
+	})
+
+	It("shows the selected channel group before the cluster reports a version", func() {
+		description, err := seaplane.DecodeClusterDescription([]byte(`{"spec":{"channel":"candidate-5.1","hostedCluster":{"channel":"stable"}}}`))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(seaplaneClusterDescriptionToString(description, nil, nil)).To(ContainSubstring("Channel Group:              candidate"))
+
+		description.Cluster.Status.Version = "5.1.0"
+		result := seaplaneClusterDescriptionToMap(description, nil, nil, "")
+		Expect(result["version"]).To(HaveKeyWithValue("channel_group", "candidate"))
+	})
+
 	It("shows the spot termination queue URL when configured", func() {
 		out := seaplaneClusterToString(&v1alpha1.Cluster{
 			Spec: v1alpha1.ClusterSpec{

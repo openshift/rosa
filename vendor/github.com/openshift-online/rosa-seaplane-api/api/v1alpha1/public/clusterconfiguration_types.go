@@ -7,10 +7,6 @@ package public
 // us to add granular markers to nested fields like machineConfig.
 // +seaplane:upstream-reduced-object=hypershiftv1beta1.ClusterConfiguration
 type ClusterConfiguration struct {
-	// authentication contains configuration for the cluster authentication.
-	// +k8s:openapi-gen=true
-	// +seaplane:write-mode=mutable
-	Authentication *ClusterAuthentication `json:"authentication,omitempty"`
 	// image contains the configuration for internal registry.
 	// +k8s:openapi-gen=true
 	// +seaplane:write-mode=mutable
