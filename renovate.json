@@ -137,6 +137,19 @@
       "enabled": false
     },
     {
+      "description": "Allow only Go toolset tags with a three-part version and numeric build suffix.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.access.redhat.com/ubi10/go-toolset"
+      ],
+      "allowedVersions": "/^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$/"
+    },
+    {
       "description": "Bingo-managed tools (.bingo) are updated manually. Renovate does not provide a way to run the bingo command as expected by bingo's implementation, so automated .bingo updates are disabled for now.",
       "matchFileNames": [
         ".bingo/**"
