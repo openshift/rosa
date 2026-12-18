@@ -5,6 +5,7 @@ package seaplane
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -238,6 +239,9 @@ var _ = Describe("Hosted-cluster kubeconfig", func() {
 	}
 
 	It("writes an exec plugin kubeconfig for the cluster endpoint", func(ctx SpecContext) {
+		// Pinned so the assertion covers the path that actually gets written.
+		kubeconfigExecutable = func() (string, error) { return "/opt/rosa/bin/rosa", nil }
+		DeferCleanup(func() { kubeconfigExecutable = os.Executable })
 		port = 443
 		data, err := ClusterKubeconfig(ctx, client, "my-cluster", "https://api.example.com", "us-east-1", "dev")
 		Expect(err).NotTo(HaveOccurred())
@@ -245,11 +249,25 @@ var _ = Describe("Hosted-cluster kubeconfig", func() {
 		Expect(config.CurrentContext).To(Equal("my-cluster"))
 		Expect(config.Clusters["my-cluster"].Server).To(Equal("https://api.my-cluster.example.com:443"))
 		exec := config.AuthInfos["my-cluster"].Exec
-		Expect(exec.Command).To(Equal("rosa"))
+		Expect(exec.Command).To(Equal("/opt/rosa/bin/rosa"))
 		Expect(exec.APIVersion).To(Equal("client.authentication.k8s.io/v1"))
 		Expect(exec.InteractiveMode).To(Equal(clientcmdapi.NeverExecInteractiveMode))
 		Expect(exec.Args).To(Equal([]string{"create", "token", "--cluster", "my-cluster",
 			"--seaplane-url", "https://api.example.com", "--region", "us-east-1", "--profile", "dev"}))
+	})
+
+	It("defaults to the absolute path of the running binary", func(ctx SpecContext) {
+		data, err := ClusterKubeconfig(ctx, client, "my-cluster", "https://api.example.com", "", "")
+		Expect(err).NotTo(HaveOccurred())
+		command := load(data).AuthInfos["my-cluster"].Exec.Command
+		Expect(filepath.IsAbs(command)).To(BeTrue())
+	})
+
+	It("fails when the running binary cannot be resolved", func(ctx SpecContext) {
+		kubeconfigExecutable = func() (string, error) { return "", errors.New("no executable") }
+		DeferCleanup(func() { kubeconfigExecutable = os.Executable })
+		_, err := ClusterKubeconfig(ctx, client, "my-cluster", "https://api.example.com", "", "")
+		Expect(err).To(MatchError(ContainSubstring("resolve ROSA executable for kubeconfig")))
 	})
 
 	It("leaves out an unset region and profile and defaults the port", func(ctx SpecContext) {

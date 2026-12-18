@@ -34,8 +34,8 @@ require (
 	github.com/openshift-online/ocm-api-model/clientapi v0.0.470
 	github.com/openshift-online/ocm-common v0.0.46
 	github.com/openshift-online/ocm-sdk-go v0.1.517
-	github.com/openshift-online/rosa-seaplane-api/api v0.1.32
-	github.com/openshift-online/rosa-seaplane-api/clientset v0.1.30
+	github.com/openshift-online/rosa-seaplane-api/api v0.1.33
+	github.com/openshift-online/rosa-seaplane-api/clientset v0.1.31
 	github.com/openshift/api v0.0.0-20261123012947-9ac77f18ba5d
 	github.com/openshift/hypershift/api v0.0.0-20261114214040-8401e2dc80dc
 	github.com/robfig/cron/v3 v3.0.1

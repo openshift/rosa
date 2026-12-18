@@ -24,6 +24,9 @@ type ClusterStatus struct {
 	// Version is the running OpenShift version.
 	// +optional
 	Version string `json:"version,omitempty"`
+	// EligibleChannels maps selectable upgrade channels to their current target version.
+	// +optional
+	EligibleChannels map[string]string `json:"eligibleChannels,omitempty"`
 	// PlacementRef references the Placement that assigned this cluster to a management cluster.
 	// +optional
 	PlacementRef *PlacementReference `json:"placementRef,omitempty"`

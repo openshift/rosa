@@ -41,6 +41,26 @@ const HostedClusterNamePending = "uid-pending"
 // metadata.Name is the client-chosen account-scoped name; metadata.Namespace
 // is account-<accountID>.
 type ClusterSpec struct {
+	// Channel selects the regional OpenShift release stream for this cluster.
+	// +seaplane:write-mode=mutable
+	// +optional
+	Channel string `json:"channel,omitempty"`
+	// UpgradeAcknowledgements records confirmations supplied by the customer.
+	// +seaplane:write-mode=mutable
+	// +optional
+	UpgradeAcknowledgements []string `json:"upgradeAcknowledgements,omitempty"`
+	// DisableUpgrades suspends automatic upgrades for an entitled test cluster.
+	// +seaplane:write-mode=mutable
+	// +openshift:enable:FeatureGate=DisableAutomaticUpgrades
+	// +optional
+	DisableUpgrades bool `json:"disableUpgrades,omitempty"`
+	// PinVersion selects an exact OpenShift release for an entitled test cluster.
+	// An empty pin resumes automatic target selection.
+	// +seaplane:write-mode=mutable
+	// +openshift:enable:FeatureGate=ClusterUpgradeVersionPin
+	// +optional
+	PinVersion string `json:"pinVersion,omitempty"`
+
 	// DeleteProtection prevents accidental deletion when enabled.
 	// +seaplane:write-mode=mutable
 	// +optional
@@ -143,6 +163,52 @@ type ClusterSpec struct {
 	ControlPlaneUpgradePolicy *ControlPlaneUpgradePolicySpec `json:"controlPlaneUpgradePolicy,omitempty"`
 }
 
+// HostedClusterObservation orders feedback even while an upgrade is in progress.
+type HostedClusterObservation struct {
+	UID        string      `json:"uid,omitempty"`
+	CreatedAt  metav1.Time `json:"createdAt,omitempty"`
+	Generation int64       `json:"generation"`
+}
+
+// CompletedRelease records the latest completed HostedCluster attempt and its health.
+type CompletedRelease struct {
+	ChannelRelease     `json:",inline"`
+	ObservedGeneration int64        `json:"observedGeneration"`
+	CompletedAt        *metav1.Time `json:"completedAt,omitempty"`
+	Healthy            bool         `json:"healthy"`
+	HealthySince       *metav1.Time `json:"healthySince,omitempty"`
+	// AppliedClusterGeneration identifies the Cluster spec confirmed by kube-applier.
+	// +optional
+	AppliedClusterGeneration int64 `json:"appliedClusterGeneration,omitempty"`
+}
+
+type ClusterUpgrade struct {
+	// ManagementCluster identifies the slot holder's placement at admission,
+	// even if the Cluster is deleted before its reservation is released.
+	ManagementCluster string         `json:"managementCluster"`
+	Target            ChannelRelease `json:"target"`
+	Channel           string         `json:"channel"`
+	TargetedAt        metav1.Time    `json:"targetedAt"`
+	SuccessfulAt      *metav1.Time   `json:"successfulAt,omitempty"`
+	HealthySince      *metav1.Time   `json:"healthySince,omitempty"`
+	SoakInterrupted   bool           `json:"soakInterrupted,omitempty"`
+	SoakedAt          *metav1.Time   `json:"soakedAt,omitempty"`
+	PinVersion        string         `json:"pinVersion,omitempty"`
+}
+
+type UpgradeQueue struct {
+	Channel        string       `json:"channel"`
+	PinVersion     string       `json:"pinVersion,omitempty"`
+	WaitingSince   *metav1.Time `json:"waitingSince,omitempty"`
+	UnhealthySince *metav1.Time `json:"unhealthySince,omitempty"`
+}
+
+type EOLNotice struct {
+	Key         string      `json:"key"`
+	ScheduledAt metav1.Time `json:"scheduledAt"`
+	Delivered   bool        `json:"delivered"`
+}
+
 // ClusterStatus defines the observed state of a Cluster.
 type ClusterStatus struct {
 	// Conditions represent the latest observations of the cluster's state.
@@ -163,6 +229,35 @@ type ClusterStatus struct {
 	// Version is the running OpenShift version.
 	// +optional
 	Version string `json:"version,omitempty"`
+
+	// EligibleChannels maps selectable upgrade channels to their current target version.
+	// +optional
+	EligibleChannels map[string]string `json:"eligibleChannels,omitempty"`
+
+	// HostedClusterObservation tracks the latest accepted HostedCluster document.
+	// +k8s:openapi-gen=false
+	// +optional
+	HostedClusterObservation *HostedClusterObservation `json:"hostedClusterObservation,omitempty"`
+
+	// CompletedRelease is the latest explicit HostedCluster completion.
+	// +k8s:openapi-gen=false
+	// +optional
+	CompletedRelease *CompletedRelease `json:"completedRelease,omitempty"`
+
+	// Upgrade records the active or most recent managed upgrade.
+	// +k8s:openapi-gen=false
+	// +optional
+	Upgrade *ClusterUpgrade `json:"upgrade,omitempty"`
+
+	// UpgradeQueue tracks how long the cluster has qualified for its next attempt.
+	// +k8s:openapi-gen=false
+	// +optional
+	UpgradeQueue *UpgradeQueue `json:"upgradeQueue,omitempty"`
+
+	// EOLNotice records the customer notice for the scheduled channel migration.
+	// +k8s:openapi-gen=false
+	// +optional
+	EOLNotice *EOLNotice `json:"eolNotice,omitempty"`
 
 	// PlacementRef references the Placement that assigned this cluster to a management cluster.
 	// +optional

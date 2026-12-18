@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,10 @@ type ClusterLoginToken struct {
 // waits on its credential plugin, so a call that never returns would hang every
 // kubectl command. It matches the timeout the runtime uses to set up the client.
 var platformAPITimeout = 30 * time.Second
+
+// kubeconfigExecutable resolves the exec command written into a generated
+// kubeconfig. A variable so tests can assert the path that gets written.
+var kubeconfigExecutable = os.Executable
 
 // usable reports whether a token has enough life left to hand to kubectl: more
 // than tokenMinRemaining after the expiry skew is taken off.
@@ -154,6 +159,11 @@ func ClusterKubeconfig(ctx context.Context, client seaplaneclientset.Interface, 
 		port = 6443
 	}
 
+	executable, err := kubeconfigExecutable()
+	if err != nil {
+		return nil, fmt.Errorf("resolve ROSA executable for kubeconfig: %w", err)
+	}
+
 	// An empty region or profile is left out so the plugin resolves it the same
 	// way this command did, rather than receiving an explicit empty value.
 	execArgs := []string{"create", "token", "--cluster", name, "--seaplane-url", apiURL}
@@ -166,11 +176,12 @@ func ClusterKubeconfig(ctx context.Context, client seaplaneclientset.Interface, 
 	config := clientcmdapi.NewConfig()
 	config.Clusters[name] = &clientcmdapi.Cluster{Server: "https://" + net.JoinHostPort(endpoint.Host, strconv.Itoa(int(port)))}
 	config.AuthInfos[name] = &clientcmdapi.AuthInfo{Exec: &clientcmdapi.ExecConfig{
-		Command:         "rosa",
+		Command:         executable,
 		Args:            execArgs,
 		APIVersion:      clientauthentication.SchemeGroupVersion.String(),
 		InteractiveMode: clientcmdapi.NeverExecInteractiveMode,
-		InstallHint:     "The ROSA CLI (rosa) must be installed and on your PATH to log in to this cluster.",
+		InstallHint: "The ROSA CLI (rosa) must be installed to log in to this cluster. " +
+			"Run 'rosa create kubeconfig' to regenerate this file for this machine.",
 	}}
 	config.Contexts[name] = &clientcmdapi.Context{Cluster: name, AuthInfo: name}
 	config.CurrentContext = name

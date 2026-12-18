@@ -632,14 +632,21 @@ func seaplaneDeleteProtectionEnabled(c *v1alpha1.Cluster) bool {
 	return c.Spec.DeleteProtection != nil && *c.Spec.DeleteProtection
 }
 
+// seaplaneChannelGroup prefers the selected channel, which is set before a
+// version is reported. The rest are fallbacks for older API responses.
 func seaplaneChannelGroup(c *v1alpha1.Cluster) string {
-	if c.Spec.HostedCluster.Channel != "" {
-		return c.Spec.HostedCluster.Channel
+	if c.Spec.Channel != "" {
+		return ocm.ChannelGroupFromChannel(c.Spec.Channel)
 	}
-	if c.Spec.Properties != nil {
-		return c.Spec.Properties["channel_group"]
+	// May hold a bare group, which ChannelGroupFromChannel would map to stable.
+	if hosted := c.Spec.HostedCluster.Channel; hosted != "" {
+		group, _, found := strings.Cut(hosted, "-")
+		if found {
+			return group
+		}
+		return hosted
 	}
-	return ""
+	return c.Spec.Properties["channel_group"]
 }
 
 // conditionSummary returns a concise reason+message string for a condition row.
