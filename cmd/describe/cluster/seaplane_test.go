@@ -385,6 +385,27 @@ var _ = Describe("seaplaneClusterToString", func() {
 		Expect(out).To(ContainSubstring("Delete Protection:          Disabled"))
 	})
 
+	It("shows zero egress status from spec.properties", func() {
+		out := seaplaneClusterToString(&v1alpha1.Cluster{
+			Spec: v1alpha1.ClusterSpec{Properties: map[string]string{"zero_egress": "true"}},
+		}, nil, nil)
+		Expect(out).To(ContainSubstring("Zero Egress:                Enabled"))
+
+		out = seaplaneClusterToString(&v1alpha1.Cluster{
+			Spec: v1alpha1.ClusterSpec{Properties: map[string]string{"zero_egress": "false"}},
+		}, nil, nil)
+		Expect(out).To(ContainSubstring("Zero Egress:                Disabled"))
+
+		out = seaplaneClusterToString(&v1alpha1.Cluster{}, nil, nil)
+		Expect(out).To(ContainSubstring("Zero Egress:                Disabled"))
+
+		// Unparsable values read as disabled, mirroring the Platform API.
+		out = seaplaneClusterToString(&v1alpha1.Cluster{
+			Spec: v1alpha1.ClusterSpec{Properties: map[string]string{"zero_egress": "banana"}},
+		}, nil, nil)
+		Expect(out).To(ContainSubstring("Zero Egress:                Disabled"))
+	})
+
 	It("shows root AWS tags in the human-readable output", func() {
 		out := seaplaneClusterToString(&v1alpha1.Cluster{
 			Spec: v1alpha1.ClusterSpec{Tags: map[string]string{

@@ -178,6 +178,7 @@ var _ = Describe("runSeaplane", func() {
 			channel                     string
 			version                     string
 			tags                        []string
+			properties                  []string
 			dryRun                      bool
 			additionalAllowedPrincipals []string
 			spotTerminationURL          string
@@ -206,6 +207,7 @@ var _ = Describe("runSeaplane", func() {
 		origArgs.version = args.version
 		origArgs.channel = args.channel
 		origArgs.tags = args.tags
+		origArgs.properties = args.properties
 		origArgs.dryRun = args.dryRun
 		origArgs.additionalAllowedPrincipals = args.additionalAllowedPrincipals
 		origArgs.spotTerminationURL = args.spotTerminationQueueUrl
@@ -226,8 +228,10 @@ var _ = Describe("runSeaplane", func() {
 		args.channel = ""
 		args.version = "quay.io/openshift-release-dev/ocp-release:5.0.0-rc.5-multi"
 		args.tags = nil
+		args.properties = nil
 		args.dryRun = false
 		seaplaneClusterInput.Tags = ""
+		seaplaneClusterInput.Properties = ""
 		args.additionalAllowedPrincipals = nil
 		args.spotTerminationQueueUrl = ""
 
@@ -256,6 +260,7 @@ var _ = Describe("runSeaplane", func() {
 		args.version = origArgs.version
 		args.channel = origArgs.channel
 		args.tags = origArgs.tags
+		args.properties = origArgs.properties
 		args.dryRun = origArgs.dryRun
 		args.additionalAllowedPrincipals = origArgs.additionalAllowedPrincipals
 		args.spotTerminationQueueUrl = origArgs.spotTerminationURL
@@ -523,6 +528,70 @@ var _ = Describe("runSeaplane", func() {
 		}))
 	})
 
+	It("sends user defined properties as spec.properties", func() {
+		ctrl := gomock.NewController(GinkgoT())
+		seaplaneClient := seaplanemocks.NewMockInterface(ctrl)
+		v1 := seaplanemocks.NewMockV1alpha1PublicInterface(ctrl)
+		clusters := seaplanemocks.NewMockClusterInterface(ctrl)
+		seaplaneClient.EXPECT().SeaplaneV1alpha1().Return(v1).AnyTimes()
+		v1.EXPECT().Clusters().Return(clusters).AnyTimes()
+
+		var capturedCluster *v1alpha1.Cluster
+		clusters.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, c *v1alpha1.Cluster, _ interface{}) (*v1alpha1.Cluster, error) {
+				capturedCluster = c
+				return &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{UID: types.UID("cluster-uid")}}, nil
+			})
+
+		args.properties = []string{"zero_egress:true", "team:core", "flag"}
+		stubSubnets("vpc-123", "us-gov-east-1a")
+		t.RosaRuntime.SeaplaneClient = seaplaneClient
+
+		runSeaplane(t.RosaRuntime)
+
+		Expect(exited).To(BeFalse())
+		Expect(capturedCluster).NotTo(BeNil())
+		Expect(capturedCluster.Spec.Properties).To(Equal(map[string]string{
+			"zero_egress": "true",
+			"team":        "core",
+			"flag":        "true",
+		}))
+	})
+
+	It("rejects empty property entries before creating a cluster", func() {
+		args.properties = []string{""}
+
+		err := runSeaplaneCreate(context.Background(), t.RosaRuntime, nil)
+
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("invalid property"))
+	})
+
+	It("leaves spec.properties unset when no properties are supplied", func() {
+		ctrl := gomock.NewController(GinkgoT())
+		seaplaneClient := seaplanemocks.NewMockInterface(ctrl)
+		v1 := seaplanemocks.NewMockV1alpha1PublicInterface(ctrl)
+		clusters := seaplanemocks.NewMockClusterInterface(ctrl)
+		seaplaneClient.EXPECT().SeaplaneV1alpha1().Return(v1).AnyTimes()
+		v1.EXPECT().Clusters().Return(clusters).AnyTimes()
+
+		var capturedCluster *v1alpha1.Cluster
+		clusters.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, c *v1alpha1.Cluster, _ interface{}) (*v1alpha1.Cluster, error) {
+				capturedCluster = c
+				return &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{UID: types.UID("cluster-uid")}}, nil
+			})
+
+		stubSubnets("vpc-123", "us-gov-east-1a")
+		t.RosaRuntime.SeaplaneClient = seaplaneClient
+
+		runSeaplane(t.RosaRuntime)
+
+		Expect(exited).To(BeFalse())
+		Expect(capturedCluster).NotTo(BeNil())
+		Expect(capturedCluster.Spec.Properties).To(BeEmpty())
+	})
+
 	It("leaves spec.tags unset when no tags are supplied", func() {
 		ctrl := gomock.NewController(GinkgoT())
 		seaplaneClient := seaplanemocks.NewMockInterface(ctrl)
@@ -780,6 +849,55 @@ var _ = Describe("parseSeaplaneClusterTags", func() {
 	It("rejects a tag without a delimiter", func() {
 		_, err := parseSeaplaneClusterTags([]string{"no-delimiter"})
 		Expect(err).To(HaveOccurred())
+	})
+})
+
+var _ = Describe("parseSeaplaneClusterProperties", func() {
+	It("returns nil for no properties", func() {
+		props, err := parseSeaplaneClusterProperties(nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(props).To(BeNil())
+	})
+
+	It("parses key:value and bare-key properties", func() {
+		props, err := parseSeaplaneClusterProperties([]string{"zero_egress:true", "team:core", "flag"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(props).To(Equal(map[string]string{
+			"zero_egress": "true",
+			"team":        "core",
+			"flag":        "true",
+		}))
+	})
+
+	It("trims whitespace around keys and values", func() {
+		props, err := parseSeaplaneClusterProperties([]string{"zero_egress: true", " team : core "})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(props).To(Equal(map[string]string{
+			"zero_egress": "true",
+			"team":        "core",
+		}))
+	})
+
+	It("keeps colons after the first separator in values", func() {
+		props, err := parseSeaplaneClusterProperties([]string{"url:https://example.com"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(props).To(Equal(map[string]string{"url": "https://example.com"}))
+	})
+
+	It("rejects empty entries", func() {
+		_, err := parseSeaplaneClusterProperties([]string{""})
+		Expect(err).To(MatchError(ContainSubstring("invalid property")))
+	})
+
+	It("rejects entries with an empty key", func() {
+		_, err := parseSeaplaneClusterProperties([]string{":value"})
+		Expect(err).To(MatchError(ContainSubstring("key is empty")))
+	})
+
+	It("last value wins for duplicate keys", func() {
+		props, err := parseSeaplaneClusterProperties([]string{"team:a", "team:b"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(props).To(Equal(map[string]string{"team": "b"}))
 	})
 })
 
