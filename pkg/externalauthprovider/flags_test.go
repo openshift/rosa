@@ -4,10 +4,15 @@
 package externalauthprovider
 
 import (
+	"errors"
+	"reflect"
+
 	. "github.com/onsi/ginkgo/v2/dsl/core"
 	. "github.com/onsi/gomega"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
+	"github.com/spf13/cobra"
 
+	"github.com/openshift/rosa/pkg/interactive"
 	"github.com/openshift/rosa/pkg/rosa"
 	"github.com/openshift/rosa/pkg/test"
 )
@@ -114,5 +119,144 @@ var _ = Describe("External authentication provider", func() {
 		}
 		_, err := CreateExternalAuthConfig(args)
 		Expect(err).To(Not(HaveOccurred()))
+	})
+})
+
+var _ = Describe("Console client secret prompt", func() {
+	// Synthetic values only; they are not credentials.
+	const (
+		fakeConsoleClientId     = "fake-client-id"
+		fakeConsoleClientSecret = "not-a-real-secret"
+	)
+
+	var (
+		cmd           *cobra.Command
+		flagArgs      *ExternalAuthProvidersArgs
+		secretPrompts []interactive.Input
+	)
+
+	stubSecretPrompt := func(answer string, err error) {
+		getSecretInput = func(input interactive.Input) (string, error) {
+			secretPrompts = append(secretPrompts, input)
+			return answer, err
+		}
+	}
+
+	BeforeEach(func() {
+		originalInteractive := interactive.Enabled()
+		originalGetSecretInput := getSecretInput
+		DeferCleanup(func() {
+			interactive.SetEnabled(originalInteractive)
+			getSecretInput = originalGetSecretInput
+		})
+
+		secretPrompts = nil
+		cmd = &cobra.Command{Use: "test"}
+		flagArgs = AddExternalAuthProvidersFlags(cmd, "")
+
+		// Set every flag except the console client secret so no other prompt is reached.
+		for flag, value := range map[string]string{
+			nameFlag:                      "test-name",
+			issuerAudiencesFlag:           "abc",
+			issuerUrlFlag:                 "https://local.test",
+			issuerCaFileFlag:              "",
+			claimMappingUsernameClaimFlag: defaultClaimMappingUsername,
+			claimMappingGroupsClaimFlag:   defaultClaimMappingGroups,
+			claimValidationRuleFlag:       "",
+			consoleClientIdFlag:           fakeConsoleClientId,
+		} {
+			Expect(cmd.Flags().Set(flag, value)).To(Succeed())
+		}
+	})
+
+	It("OK: uses the masked password prompt", func() {
+		Expect(reflect.ValueOf(getSecretInput).Pointer()).To(
+			Equal(reflect.ValueOf(interactive.GetPassword).Pointer()))
+	})
+
+	It("OK: prompts without a default and keeps the entered value", func() {
+		interactive.Enable()
+		stubSecretPrompt(fakeConsoleClientSecret, nil)
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).ToNot(HaveOccurred())
+
+		Expect(secretPrompts).To(HaveLen(1))
+		Expect(secretPrompts[0].Question).To(Equal("Console client secret"))
+		Expect(secretPrompts[0].Help).To(Equal(cmd.Flags().Lookup(consoleClientSecretFlag).Usage))
+		Expect(secretPrompts[0].Default).To(BeNil())
+		Expect(secretPrompts[0].Required).To(BeFalse())
+		Expect(result.consoleClientId).To(Equal(fakeConsoleClientId))
+		Expect(result.consoleClientSecret).To(Equal(fakeConsoleClientSecret))
+
+		externalAuthConfig, err := CreateExternalAuthConfig(result)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(externalAuthConfig.Clients()).To(HaveLen(1))
+		Expect(externalAuthConfig.Clients()[0].ID()).To(Equal(fakeConsoleClientId))
+		Expect(externalAuthConfig.Clients()[0].Secret()).To(Equal(fakeConsoleClientSecret))
+	})
+
+	It("OK: an escaped empty answer results in an empty secret", func() {
+		interactive.Enable()
+		stubSecretPrompt(`""`, nil)
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(secretPrompts).To(HaveLen(1))
+		Expect(result.consoleClientSecret).To(BeEmpty())
+	})
+
+	It("KO: returns the prompt error", func() {
+		interactive.Enable()
+		promptErr := errors.New("prompt failed")
+		stubSecretPrompt("", promptErr)
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).To(MatchError(promptErr))
+		Expect(result).To(BeNil())
+	})
+
+	It("OK: does not prompt when the secret is set via flag", func() {
+		interactive.Enable()
+		stubSecretPrompt("unexpected", nil)
+		Expect(cmd.Flags().Set(consoleClientSecretFlag, fakeConsoleClientSecret)).To(Succeed())
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(secretPrompts).To(BeEmpty())
+		Expect(result.consoleClientSecret).To(Equal(fakeConsoleClientSecret))
+	})
+
+	It("OK: does not prompt when interactive mode is disabled", func() {
+		interactive.SetEnabled(false)
+		stubSecretPrompt("unexpected", nil)
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(secretPrompts).To(BeEmpty())
+		Expect(result.consoleClientId).To(Equal(fakeConsoleClientId))
+		Expect(result.consoleClientSecret).To(BeEmpty())
+	})
+
+	It("OK: keeps the flag value when interactive mode is disabled", func() {
+		interactive.SetEnabled(false)
+		stubSecretPrompt("unexpected", nil)
+		Expect(cmd.Flags().Set(consoleClientSecretFlag, fakeConsoleClientSecret)).To(Succeed())
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(secretPrompts).To(BeEmpty())
+		Expect(result.consoleClientSecret).To(Equal(fakeConsoleClientSecret))
+	})
+
+	It("OK: does not prompt when no console client id is provided", func() {
+		interactive.Enable()
+		stubSecretPrompt("unexpected", nil)
+		Expect(cmd.Flags().Set(consoleClientIdFlag, "")).To(Succeed())
+
+		result, err := GetExternalAuthOptions(cmd.Flags(), "", false, flagArgs)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(secretPrompts).To(BeEmpty())
+		Expect(result.consoleClientSecret).To(BeEmpty())
 	})
 })

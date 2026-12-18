@@ -32,6 +32,10 @@ const (
 	defaultClaimMappingGroups     = "groups"
 )
 
+// getSecretInput prompts for a value without echoing it to the terminal.
+// It is a variable so tests can exercise the masked prompt path without a TTY.
+var getSecretInput = interactive.GetPassword
+
 type ExternalAuthServiceImpl struct {
 	ocm *ocm.Client
 }
@@ -312,14 +316,14 @@ func GetExternalAuthOptions(
 	if interactive.Enabled() && !cmd.Changed(consoleClientSecretFlag) {
 		if result.consoleClientId != "" {
 			// skips if no consoleClientId is provided
-			result.consoleClientSecret, err = interactive.GetString(interactive.Input{
+			consoleClientSecret, err := getSecretInput(interactive.Input{
 				Question: "Console client secret",
-				Default:  result.consoleClientSecret,
 				Help:     cmd.Lookup(consoleClientSecretFlag).Usage,
 			})
 			if err != nil {
 				return nil, err
 			}
+			result.consoleClientSecret = helper.HandleEscapedEmptyString(consoleClientSecret)
 		}
 	}
 	return result, nil
