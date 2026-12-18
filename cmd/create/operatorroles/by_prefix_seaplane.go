@@ -14,6 +14,7 @@ import (
 	public "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
 	"github.com/openshift-online/rosa-seaplane-api/clientset/platform"
 
+	"github.com/openshift/rosa/pkg/aws"
 	awscb "github.com/openshift/rosa/pkg/aws/commandbuilder"
 	"github.com/openshift/rosa/pkg/aws/tags"
 	"github.com/openshift/rosa/pkg/helper"
@@ -164,6 +165,13 @@ func runSeaplaneCreateOperatorRoles(r *rosa.Runtime) {
 			OidcConfigIdFlag, args.oidcConfigId, OidcConfigIdFlag)
 		seaplaneExitFn(1)
 		return
+	}
+	if args.permissionsBoundary != "" {
+		if err := aws.ARNValidator(args.permissionsBoundary); err != nil {
+			r.Reporter.Errorf("expected a valid policy ARN for permissions boundary: %s", err)
+			seaplaneExitFn(1)
+			return
+		}
 	}
 
 	// Get mode - default to auto if not specified
