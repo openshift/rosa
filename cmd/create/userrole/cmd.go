@@ -18,6 +18,7 @@ package userrole
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
@@ -226,23 +227,42 @@ func run(cmd *cobra.Command, _ []string) {
 			r.Reporter.Errorf("There was an error generating the policy files: %s", err)
 			os.Exit(1)
 		}
-		if r.Reporter.IsTerminal() {
-			r.Reporter.Infof("All policy files saved to the current directory")
-			r.Reporter.Infof("Run the following commands to create the account roles and policies:\n")
-		}
-		commands := buildCommands(
+		exitOnPrintCommandsError(r.Reporter, os.Exit, printManualModeCommands(r.Reporter, os.Stdout, buildCommands(
 			prefix,
 			path,
 			currentAccount.Username(),
 			r.Creator,
 			env,
 			permissionsBoundary,
-		)
-		fmt.Println(commands)
+		)))
 
 	default:
 		r.Reporter.Errorf("Invalid mode. Allowed values are %s", interactive.Modes)
 		os.Exit(1)
+	}
+}
+
+// printManualModeCommands writes the generated manual-mode commands to writer.
+// On a terminal it first reports that the policy files were saved and
+// introduces the commands, so piped or redirected output contains just the
+// commands. It returns any error from writing the commands; a partial write is
+// not retried.
+func printManualModeCommands(reporter reporter.Logger, writer io.Writer, commands string) error {
+	if reporter.IsTerminal() {
+		reporter.Infof("All policy files saved to the current directory")
+		reporter.Infof("Run the following commands to create the user role:\n")
+	}
+	_, err := fmt.Fprintln(writer, commands)
+	return err
+}
+
+// exitOnPrintCommandsError reports err and calls exit with status 1 when the
+// manual-mode commands could not be written. run passes os.Exit; tests pass a
+// function that records the exit code.
+func exitOnPrintCommandsError(reporter reporter.Logger, exit func(int), err error) {
+	if err != nil {
+		reporter.Errorf("There was an error printing the commands to create the user role: %s", err)
+		exit(1)
 	}
 }
 
