@@ -2298,9 +2298,8 @@ var _ = Describe("Create cluster with invalid options will",
 					"--https-proxy", "https://example.com",
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).Should(ContainSubstring(
-					"cluster_wide_proxy is only supported if subnetIDs exist"),
-				)
+				Expect(output.String()).Should(ContainSubstring("the number of subnets for a"))
+				Expect(output.String()).Should(ContainSubstring("instead received: '0'"))
 
 				By("Prepare vpc with subnets")
 				vpc, err := vpc_client.PrepareVPC(clusterName, constants.CommonAWSRegion, "", true, "")
@@ -2718,10 +2717,11 @@ var _ = Describe("Classic cluster creation negative testing",
 						clusterName,
 						flag...,
 					)
-					Expect(err).NotTo(BeNil())
-					Expect(err).To(HaveOccurred())
+					Expect(err).To(HaveOccurred(),
+						"dry-run unexpectedly succeeded for flags %v (expected %q)", flag, errMsg)
 					textData := rosaClient.Parser.TextData.Input(out).Parse().Tip()
-					Expect(textData).To(ContainSubstring(errMsg))
+					Expect(textData).To(ContainSubstring(errMsg),
+						"expected validation message not found for flags %v (expected %q)", flag, errMsg)
 				}
 			})
 	})
@@ -3505,13 +3505,17 @@ var _ = Describe("HCP cluster creation subnets validation",
 
 				// CPO versions 4.22.4+, 4.21.25+, 4.20.31+ handle duplicate subnets
 				// per AZ (OCPBUGS-82443), so the preflight guardrail is relaxed.
+				// Any 5.x or later release carries that fix forward, and a version
+				// string that cannot be parsed keeps the stricter expectation.
 				versionStr := rosalCommand.GetFlagValue("--version", true)
 				major, minor, patch, vErr := helper.ParseVersion(versionStr)
-				subnetDedupSupported := vErr == nil && major == 4 &&
-					((minor > 22) ||
-						(minor == 22 && patch >= 4) ||
-						(minor == 21 && patch >= 25) ||
-						(minor == 20 && patch >= 31))
+				subnetDedupSupported := vErr == nil &&
+					(major > 4 ||
+						(major == 4 &&
+							((minor > 22) ||
+								(minor == 22 && patch >= 4) ||
+								(minor == 21 && patch >= 25) ||
+								(minor == 20 && patch >= 31))))
 
 				By("Create a public cluster with 2 private subnets from same AZ and 1 public subnet")
 				subnets = []string{subnetMap["private"][0], additionalPrivateSubnet.ID, subnetMap["public"][0]}
