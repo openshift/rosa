@@ -260,6 +260,10 @@ func FormatNodePoolUpgradePolicyList(upgrades []*v1.NodePoolUpgradePolicy) strin
 	return FormatList(upgrades, v1.MarshalNodePoolUpgradePolicyList, "NodePoolUpgradePolicyList")
 }
 
+func FormatControlPlaneUpgradePolicyList(policies []*v1.ControlPlaneUpgradePolicy) string {
+	return FormatList(policies, v1.MarshalControlPlaneUpgradePolicyList, "ControlPlaneUpgradePolicyList")
+}
+
 func FormatAccessRequestList(accessRequests []*accessv1.AccessRequest) string {
 	return FormatList(accessRequests, accessv1.MarshalAccessRequestList, "AccessRequestList")
 }
