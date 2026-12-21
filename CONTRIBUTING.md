@@ -33,9 +33,10 @@ Communicate your intent in the form of a JIRA ticket for ROSA CLI work. Commit m
 repository support both `OCM-XXXXX` and `ROSAENG-XXXX` ticket formats. To ensure it is picked up by the ROSA team,
 please set `component = rosa` in the ticket. All JIRA's are refined by the team on a weekly cadence.
 
-Be sure to practice good git commit hygiene as you make your changes. All but the smallest changes should be broken up
-into a few commits that tell a story. Use your git commits to provide context for the folks who will review PRs. We strive
-to follow [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/#summary).
+Be sure to practice good git commit hygiene as you make your changes. Tide squash-merges pull requests, so each pull
+request lands as a single commit. Prefer one commit per pull request: amend and force-push your branch for follow-up
+changes instead of adding fixup commits, and give reviewers context in the pull request description. We strive to follow
+[conventional commits](https://www.conventionalcommits.org/en/v1.0.0/#summary).
 In this repository, the conventional-commit type still lives inside the required `OCM-XXXXX | <type>: <message>` or
 `ROSAENG-XXXX | <type>: <message>` subject format described below.
 
