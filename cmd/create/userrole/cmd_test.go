@@ -76,46 +76,6 @@ func (w *partialWriter) Write(p []byte) (int, error) {
 
 var _ = Describe("printManualModeCommands", func() {
 	var (
-		output   *bytes.Buffer
-		commands string
-	)
-
-	BeforeEach(func() {
-		output = &bytes.Buffer{}
-		commands = manualModeTestCommands()
-	})
-
-	It("introduces the commands as creating the user role on a terminal", func() {
-		Expect(printManualModeCommands(&fakeReporter{terminal: true, output: output}, output, commands)).To(Succeed())
-
-		Expect(output.String()).To(Equal(
-			"INFO: All policy files saved to the current directory\n" +
-				"INFO: Run the following commands to create the user role:\n\n" +
-				commands + "\n"))
-		Expect(output.String()).NotTo(ContainSubstring("account role"))
-	})
-
-	It("prints only the commands when stdout is not a terminal", func() {
-		Expect(printManualModeCommands(&fakeReporter{terminal: false, output: output}, output, commands)).To(Succeed())
-
-		Expect(output.String()).To(Equal(commands + "\n"))
-	})
-
-	It("returns the write error without retrying a partial write", func() {
-		writeErr := errors.New("no space left on device")
-		writer := &partialWriter{limit: 10, err: writeErr}
-
-		err := printManualModeCommands(&fakeReporter{terminal: false, output: output}, writer, commands)
-
-		Expect(err).To(MatchError(writeErr))
-		Expect(writer.calls).To(Equal(1))
-		Expect(string(writer.written)).To(Equal(commands[:10]))
-		Expect(output.String()).To(BeEmpty())
-	})
-})
-
-var _ = Describe("exitOnPrintCommandsError", func() {
-	var (
 		output    *bytes.Buffer
 		commands  string
 		exitCodes []int
@@ -129,12 +89,36 @@ var _ = Describe("exitOnPrintCommandsError", func() {
 		exit = func(code int) { exitCodes = append(exitCodes, code) }
 	})
 
-	DescribeTable("reports the error and exits with status 1 when writing the commands fails",
+	It("introduces the commands as creating the user role on a terminal", func() {
+		fake := &fakeReporter{terminal: true, output: output}
+
+		printManualModeCommands(fake, output, exit, commands)
+
+		Expect(output.String()).To(Equal(
+			"INFO: All policy files saved to the current directory\n" +
+				"INFO: Run the following commands to create the user role:\n\n" +
+				commands + "\n"))
+		Expect(output.String()).NotTo(ContainSubstring("account role"))
+		Expect(fake.errorMessages).To(BeEmpty())
+		Expect(exitCodes).To(BeEmpty())
+	})
+
+	It("prints only the commands when stdout is not a terminal", func() {
+		fake := &fakeReporter{terminal: false, output: output}
+
+		printManualModeCommands(fake, output, exit, commands)
+
+		Expect(output.String()).To(Equal(commands + "\n"))
+		Expect(fake.errorMessages).To(BeEmpty())
+		Expect(exitCodes).To(BeEmpty())
+	})
+
+	DescribeTable("reports the error and exits with status 1 without retrying when writing the commands fails",
 		func(limit int) {
 			writer := &partialWriter{limit: limit, err: errors.New("no space left on device")}
 			fake := &fakeReporter{terminal: false, output: output}
 
-			exitOnPrintCommandsError(fake, exit, printManualModeCommands(fake, writer, commands))
+			printManualModeCommands(fake, writer, exit, commands)
 
 			Expect(writer.calls).To(Equal(1))
 			Expect(string(writer.written)).To(Equal(commands[:limit]))
@@ -147,17 +131,4 @@ var _ = Describe("exitOnPrintCommandsError", func() {
 		Entry("failed write", 0),
 		Entry("partial write", 10),
 	)
-
-	It("does not report an error or exit when the commands are written", func() {
-		fake := &fakeReporter{terminal: true, output: output}
-
-		exitOnPrintCommandsError(fake, exit, printManualModeCommands(fake, output, commands))
-
-		Expect(output.String()).To(Equal(
-			"INFO: All policy files saved to the current directory\n" +
-				"INFO: Run the following commands to create the user role:\n\n" +
-				commands + "\n"))
-		Expect(fake.errorMessages).To(BeEmpty())
-		Expect(exitCodes).To(BeEmpty())
-	})
 })
