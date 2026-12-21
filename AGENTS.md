@@ -164,8 +164,15 @@ Release-side ci-operator configs live under `openshift/release` in `ci-operator/
 - Many ROSA commands use `Run: run`; do not switch a command area between `Run` and `RunE`, or add/remove direct `os.Exit()` calls, unless the surrounding pattern already does so and the change keeps behavior consistent.
 - Keep error handling consistent with the surrounding package, especially reporter usage, exit behavior, and wrapped error messages.
 - Follow repo naming conventions, including the existing acronym style such as `variableNameEndingWithAcronymHcp`.
-- Keep variable names explicit and consistent with nearby code.
 - Respect generated-file boundaries. If a change requires regenerating mocks or assets, use the documented generator path instead of hand-editing output.
+
+### Code readability
+
+Apply to new and changed code in implementation, tests, and examples.
+
+- **Naming**: Name variables for what they carry, not for their type or the call chain that produced them (`cluster` over `clusterObject`, `region` over `awsRegionValue`). In small scopes a short name is enough; in wider scopes spell out what distinguishes the value.
+- **Helpers and indirection**: Keep single-use logic inline. Extract a helper when its name states a rule the inline code would not show, when it makes the caller easier to follow, or when the logic repeats. Do not add pass-through wrappers around a single call, one-off types built and consumed in one place, or intermediate variables for values used once on the next line.
+- **Comments**: Explain what the reader cannot tell from the code, in one line. Keep required Go doc comments, invariants, bounds, security rationale, and upstream references. Keep task and ticket history in the PR or commit, not in code. Update or remove comments that are outdated, wrong, or no longer match the code they describe.
 
 ## Command Authoring Rules
 
@@ -246,6 +253,7 @@ Cross-check the docs when the change involves:
   - `OCM-XXXXX | <type>[optional scope][!]: <description>` or `ROSAENG-XXXX | <type>[optional scope][!]: <description>`
 - Allowed types include:
   - `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`
+- Tide squash-merges PRs in this repo, so each PR lands as a single commit. Prefer one commit per PR, as CONTRIBUTING.md describes: amend and force-push the PR branch for follow-up changes instead of stacking fixup commits, and use the commit subject format for the PR title.
 - Use `.github/pull_request_template.md` for every PR.
 - Explain both what changed and why it changed.
 - Link Jira and any related PRs or docs.
