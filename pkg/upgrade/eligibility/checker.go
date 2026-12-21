@@ -29,6 +29,47 @@ import (
 
 var validVersion = regexp.MustCompile(`^\d+\.\d+(\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)?$`)
 
+// isCrossMajor returns true when targetVersion has a different major number than clusterVersion.
+func isCrossMajor(clusterVersion, targetVersion string) bool {
+	if clusterVersion == "" || targetVersion == "" {
+		return false
+	}
+	clusterMajor := strings.SplitN(clusterVersion, ".", 2)[0]
+	targetMajor := strings.SplitN(targetVersion, ".", 2)[0]
+	return clusterMajor != targetMajor
+}
+
+// crossMajorFinding returns an informational finding explaining the channel requirements for a cross-major upgrade.
+func crossMajorFinding(clusterVersion, targetVersion string) Finding {
+	targetMajor := strings.SplitN(targetVersion, ".", 2)[0]
+	targetMinor := ""
+	parts := strings.SplitN(targetVersion, ".", 3)
+	if len(parts) >= 2 {
+		targetMinor = parts[1]
+	}
+
+	channelHint := fmt.Sprintf("candidate-%s.%s", targetMajor, targetMinor)
+
+	return Finding{
+		Severity:   SeverityWarning,
+		ReasonCode: ReasonCrossMajorUpgrade,
+		Owner:      OwnerCustomer,
+		Summary: fmt.Sprintf("Cross-major upgrade detected: %s \u2192 %s",
+			strings.SplitN(clusterVersion, ".", 2)[0]+".x", targetMajor+".x"),
+		Detail: fmt.Sprintf(
+			"Upgrading across major versions requires the cluster to be subscribed to the target major's channel "+
+				"(e.g., '%s'). Cross-major upgrade paths are only published in the candidate channel for the target major. "+
+				"If the target version does not appear in available upgrades, it may not yet be enabled for ROSA HCP "+
+				"in this environment.",
+			channelHint),
+		Action: fmt.Sprintf(
+			"Confirm the target version is ROSA HCP-enabled, then re-run with --channel-group candidate "+
+				"(which will query the '%s' Cincinnati channel). If the version still does not appear, "+
+				"contact support or wait for the version to be enabled.",
+			channelHint),
+	}
+}
+
 // CheckAll runs the Day-1 OCM-side eligibility checks and returns a structured result.
 // It does not require backplane or in-cluster access.
 // channelGroup, when non-empty, checks upgrade availability in an alternative channel
@@ -331,7 +372,7 @@ func checkAvailableTargets(result *Result, ocmClient OCMClient, cluster *cmv1.Cl
 
 	if len(available) == 0 {
 		if targetVersion != "" {
-			result.AddFinding(Finding{
+			f := Finding{
 				Severity:   SeverityBlocker,
 				ReasonCode: ReasonTargetNotAvailable,
 				Owner:      OwnerCustomer,
@@ -340,7 +381,11 @@ func checkAvailableTargets(result *Result, ocmClient OCMClient, cluster *cmv1.Cl
 					cluster.OpenshiftVersion(), channelGroup),
 				Action: "Verify the target version exists for this channel group, or switch " +
 					"to a different channel group (e.g., fast or candidate).",
-			})
+			}
+			result.AddFinding(f)
+			if isCrossMajor(cluster.OpenshiftVersion(), targetVersion) {
+				result.AddFinding(crossMajorFinding(cluster.OpenshiftVersion(), targetVersion))
+			}
 			return nil
 		}
 		result.atLatestVersion = true
@@ -382,6 +427,9 @@ func checkAvailableTargets(result *Result, ocmClient OCMClient, cluster *cmv1.Cl
 				Action: "Choose one of the available target versions, or check whether " +
 					"version gate agreements are blocking this target.",
 			})
+			if isCrossMajor(cluster.OpenshiftVersion(), targetVersion) {
+				result.AddFinding(crossMajorFinding(cluster.OpenshiftVersion(), targetVersion))
+			}
 		}
 	}
 
@@ -472,8 +520,12 @@ func checkVersionGates(result *Result, ocmClient OCMClient, cluster *cmv1.Cluste
 
 		// Implicit acknowledgement: clusters created before a gate was introduced
 		// are considered to have satisfied that gate without an explicit agreement.
+		// This does NOT apply for cross-major upgrades: a cluster on 4.x will always
+		// predate 5.0 gates, so skipping the check would auto-ack gates that require
+		// explicit acknowledgement for the new major version.
+		crossMajorTarget := isCrossMajor(cluster.OpenshiftVersion(), targetVersion)
 		gateCreation := gate.CreationTimestamp()
-		if !gateCreation.IsZero() && !clusterCreation.IsZero() && clusterCreation.Before(gateCreation) {
+		if !crossMajorTarget && !gateCreation.IsZero() && !clusterCreation.IsZero() && clusterCreation.Before(gateCreation) {
 			gd.Acknowledged = true
 			result.Gates = append(result.Gates, gd)
 			continue

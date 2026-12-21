@@ -1197,3 +1197,118 @@ func TestSameChannel_NoRequestedChannelGroup(t *testing.T) {
 		t.Errorf("expected empty RequestedChannelGroup for same channel, got %q", result.RequestedChannelGroup)
 	}
 }
+
+// =============================================================================
+// Cross-major upgrade (4.x → 5.0)
+
+// Cross-major target not in available upgrades (same channel) — expect TARGET_NOT_AVAILABLE + CROSS_MAJOR_UPGRADE.
+func TestCrossMajor_TargetNotAvailableInSameChannel(t *testing.T) {
+	// 5.0.x not in available upgrades for a 4.22 cluster on stable
+	cluster := readyHCPCluster("4.22.25", "stable", "4.22.26", "4.22.27")
+
+	mock := &mockOCMClient{
+		gates:          []*cmv1.VersionGate{},
+		gateAgreements: []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "5.0.1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Eligible {
+		t.Error("expected ineligible — 5.0.1 is not in available targets")
+	}
+	assertFinding(t, result, ReasonTargetNotAvailable, SeverityBlocker)
+	assertFinding(t, result, ReasonCrossMajorUpgrade, SeverityWarning)
+}
+
+// Cross-major target not available in cross-channel query — expect TARGET_NOT_AVAILABLE + CROSS_MAJOR_UPGRADE.
+func TestCrossMajor_TargetNotAvailableInCandidateChannel(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable")
+
+	mock := &mockOCMClient{
+		// crossChannelUpgrades returns nothing — 5.0.x not yet HCP-enabled in this env
+		crossChannelUpgrades: []string{},
+	}
+
+	result, err := CheckAll(mock, cluster, "5.0.1", "candidate")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Eligible {
+		t.Error("expected ineligible — 5.0.1 not in candidate channel available targets")
+	}
+	assertFinding(t, result, ReasonTargetNotAvailable, SeverityBlocker)
+	assertFinding(t, result, ReasonCrossMajorUpgrade, SeverityWarning)
+}
+
+// Cross-major target available in cross-channel query — no cross-major warning, only gate checks.
+func TestCrossMajor_TargetAvailableInCandidateChannel(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable")
+
+	mock := &mockOCMClient{
+		crossChannelUpgrades: []string{"5.0.1", "5.0.2"},
+		gates:                []*cmv1.VersionGate{},
+		gateAgreements:       []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "5.0.1", "candidate")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNoBlockers(t, result)
+	for _, f := range result.Findings {
+		if f.ReasonCode == ReasonCrossMajorUpgrade {
+			t.Error("expected no CROSS_MAJOR_UPGRADE finding when target is available")
+		}
+	}
+}
+
+// isCrossMajor unit tests.
+func TestIsCrossMajor(t *testing.T) {
+	cases := []struct {
+		cluster string
+		target  string
+		want    bool
+	}{
+		{"4.22.25", "5.0.1", true},
+		{"4.22.25", "5.0", true},
+		{"4.22.25", "4.23.0", false},
+		{"4.22.25", "4.22.26", false},
+		{"5.0.1", "5.0.2", false},
+		{"", "5.0.1", false},
+		{"4.22.25", "", false},
+	}
+	for _, c := range cases {
+		got := isCrossMajor(c.cluster, c.target)
+		if got != c.want {
+			t.Errorf("isCrossMajor(%q, %q) = %v, want %v", c.cluster, c.target, got, c.want)
+		}
+	}
+}
+
+// 5.0 version gates are queried and surfaced when target is cross-major and explicitly pinned.
+func TestCrossMajor_GatesFor5xQueried(t *testing.T) {
+	cluster := readyHCPCluster("4.22.25", "stable")
+	gate := mustBuildGate("gate-5-0-ack", "Acknowledge 5.0 upgrade requirements", false,
+		time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+
+	mock := &mockOCMClient{
+		crossChannelUpgrades: []string{"5.0.1"},
+		gates:                []*cmv1.VersionGate{gate},
+		gateAgreements:       []*cmv1.VersionGateAgreement{},
+	}
+
+	result, err := CheckAll(mock, cluster, "5.0.1", "candidate")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Eligible {
+		t.Error("expected ineligible — 5.0 gate not acknowledged")
+	}
+	assertFinding(t, result, ReasonGateUnacked, SeverityBlocker)
+}
