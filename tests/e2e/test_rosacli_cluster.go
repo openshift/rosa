@@ -2298,8 +2298,15 @@ var _ = Describe("Create cluster with invalid options will",
 					"--https-proxy", "https://example.com",
 				)
 				Expect(err).To(HaveOccurred())
-				Expect(output.String()).Should(ContainSubstring("the number of subnets for a"))
-				Expect(output.String()).Should(ContainSubstring("instead received: '0'"))
+				// With no region subnet matching the chosen CIDRs, --yes accepts the managed-VPC
+				// fallback, skipping the CLI subnet-count check, so the API can reject this instead.
+				Expect(output.String()).Should(Or(
+					And(
+						ContainSubstring("the number of subnets for a"),
+						ContainSubstring("instead received: '0'"),
+					),
+					ContainSubstring("cluster_wide_proxy is only supported if subnetIDs exist"),
+				))
 
 				By("Prepare vpc with subnets")
 				vpc, err := vpc_client.PrepareVPC(clusterName, constants.CommonAWSRegion, "", true, "")
