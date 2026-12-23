@@ -45,6 +45,14 @@ const (
 	zStreamUpgradeCompletionTimeout  = 90 * time.Minute
 )
 
+// sharedVPCUpgradeOwnedBySpec67168 is why the cases that schedule their own cluster
+// upgrade stand down on a y-1 shared VPC profile: case [id:67168] upgrades that same
+// shared cluster for real, so a second upgrade on it is rejected or conflicts with the
+// one already running. The text is shared so both cases report one reason in the JUnit
+// output of the shared VPC lane.
+const sharedVPCUpgradeOwnedBySpec67168 = "Skip this case as the y-1 shared VPC profile upgrades its cluster in " +
+	"case [id:67168]; a second upgrade on the same cluster conflicts with it"
+
 func prepareYStreamUpgradeVersion(
 	clusterID string,
 	channelGroup string,
@@ -210,6 +218,11 @@ var _ = Describe("Cluster Upgrade testing",
 		})
 
 		It("to upgrade roles/operator-roles and cluster - [id:73731]", labels.Critical, labels.Runtime.Upgrade, func() {
+			By("Skip if the profile is the y-1 shared VPC one, whose cluster case [id:67168] upgrades")
+			if profile.Version == constants.YStreamPreviousVersion && profile.ClusterConfig.SharedVPC {
+				Skip(sharedVPCUpgradeOwnedBySpec67168)
+			}
+
 			By("Skip if the cluster is non-sts")
 			isHostedCP, err := clusterService.IsHostedCPCluster(clusterID)
 			Expect(err).To(BeNil())
@@ -821,7 +834,11 @@ var _ = Describe("Describe/List rosa upgrade",
 		})
 
 		AfterEach(func() {
-			if clusterConfig.Version.VersionRequirement == constants.YStreamPreviousVersion {
+			// No case of this suite schedules an upgrade on a y-1 shared VPC cluster: case
+			// [id:67168] owns that cluster's upgrade and the cases here stand down, so a
+			// cancellation would hit an upgrade that already started, which is rejected.
+			if clusterConfig.Version.VersionRequirement == constants.YStreamPreviousVersion &&
+				!clusterConfig.SharedVPC {
 				By("Delete cluster upgrade")
 				_, err := upgradeService.DeleteUpgrade("-c", clusterID, "-y")
 				Expect(err).ToNot(HaveOccurred())
@@ -835,6 +852,14 @@ var _ = Describe("Describe/List rosa upgrade",
 		It("to list/describe rosa upgrade via ROSA CLI - [id:57094]",
 			labels.High, labels.Runtime.Day2, labels.Runtime.Upgrade, labels.FedRAMP,
 			func() {
+				// The cluster config records the profile the cluster was created from:
+				// VersionRequirement is the profile version and SharedVPC its shared VPC
+				// setting, so this is the condition case [id:67168] checks on the profile.
+				By("Skip if the profile is the y-1 shared VPC one, whose cluster case [id:67168] upgrades")
+				if clusterConfig.Version.VersionRequirement == constants.YStreamPreviousVersion &&
+					clusterConfig.SharedVPC {
+					Skip(sharedVPCUpgradeOwnedBySpec67168)
+				}
 
 				By("Check the help message of 'rosa describe upgrade -h'")
 				output, err := upgradeService.DescribeUpgrade(clusterID, "-h")
