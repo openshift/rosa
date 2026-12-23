@@ -48,8 +48,8 @@ const (
 // sharedVPCUpgradeOwnedBySpec67168 is why the cases that schedule their own cluster
 // upgrade stand down on a y-1 shared VPC profile: case [id:67168] upgrades that same
 // shared cluster for real, so a second upgrade on it is rejected or conflicts with the
-// one already running. The text is shared so both cases report one reason in the JUnit
-// output of the shared VPC lane.
+// one already running. The text is shared so every one of those cases reports the same
+// reason in the JUnit output of the shared VPC lane.
 const sharedVPCUpgradeOwnedBySpec67168 = "Skip this case as the y-1 shared VPC profile upgrades its cluster in " +
 	"case [id:67168]; a second upgrade on the same cluster conflicts with it"
 
@@ -834,9 +834,9 @@ var _ = Describe("Describe/List rosa upgrade",
 		})
 
 		AfterEach(func() {
-			// No case of this suite schedules an upgrade on a y-1 shared VPC cluster: case
-			// [id:67168] owns that cluster's upgrade and the cases here stand down, so a
-			// cancellation would hit an upgrade that already started, which is rejected.
+			// Every case of this suite that schedules an upgrade stands down on a y-1
+			// shared VPC cluster, because case [id:67168] owns that cluster's upgrade, so
+			// a cancellation here would hit the upgrade it started, which is rejected.
 			if clusterConfig.Version.VersionRequirement == constants.YStreamPreviousVersion &&
 				!clusterConfig.SharedVPC {
 				By("Delete cluster upgrade")
@@ -1029,6 +1029,12 @@ var _ = Describe("Describe/List rosa upgrade",
 		It("List upgrades of cluster via ROSA cli will succeed - [id:38827]",
 			labels.Medium, labels.Runtime.Day2, labels.FedRAMP,
 			func() {
+				By("Skip if the profile is the y-1 shared VPC one, whose cluster case [id:67168] upgrades")
+				if clusterConfig.Version.VersionRequirement == constants.YStreamPreviousVersion &&
+					clusterConfig.SharedVPC {
+					Skip(sharedVPCUpgradeOwnedBySpec67168)
+				}
+
 				By("Skip testing if the cluster is not a y-1 STS classic cluster")
 				if clusterConfig.Version.VersionRequirement != constants.YStreamPreviousVersion || !clusterConfig.Sts ||
 					clusterConfig.Hypershift {
