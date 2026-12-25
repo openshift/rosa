@@ -55,25 +55,6 @@ var _ = Describe("delete autoscaler", func() {
 				Equal("There is no cluster with identifier or name 'cluster'"))
 		})
 
-		It("Returns an error if the cluster is not classic cluster", func() {
-			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
-				b := cmv1.HypershiftBuilder{}
-				b.Enabled(true)
-				c.Hypershift(&b)
-			})
-
-			t.ApiServer.AppendHandlers(
-				RespondWithJSON(
-					http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
-			t.SetCluster("cluster", nil)
-
-			runner := DeleteAutoscalerRunner()
-			err := runner(context.Background(), t.RosaRuntime, nil, nil)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(
-				Equal("hosted control plane clusters do not support cluster-autoscaler configuration"))
-		})
-
 		It("Deletes Austoscaler", func() {
 			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
 				c.State(cmv1.ClusterStateReady)
@@ -82,13 +63,62 @@ var _ = Describe("delete autoscaler", func() {
 			t.ApiServer.AppendHandlers(
 				RespondWithJSON(
 					http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
-			t.ApiServer.RouteToHandler(http.MethodGet,
+			t.ApiServer.RouteToHandler(http.MethodDelete,
 				fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/autoscaler", cluster.ID()),
 				RespondWithJSON(http.StatusOK, ""))
-			runner := DeleteAutoscalerRunner()
+
+			cmd := NewDeleteAutoscalerCommand()
+			cmd.Flags().Set("yes", "true")
 			t.SetCluster("cluster", nil)
-			err := runner(context.Background(), t.RosaRuntime, nil, nil)
+
+			runner := DeleteAutoscalerRunner()
+			err := runner(context.Background(), t.RosaRuntime, cmd, nil)
 			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("Resets a Hosted Control Plane cluster's autoscaler to defaults", func() {
+			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
+				c.State(cmv1.ClusterStateReady)
+				c.Hypershift(cmv1.NewHypershift().Enabled(true))
+			})
+
+			t.ApiServer.AppendHandlers(
+				RespondWithJSON(
+					http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
+			t.ApiServer.RouteToHandler(http.MethodDelete,
+				fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/autoscaler", cluster.ID()),
+				RespondWithJSON(http.StatusNoContent, ""))
+
+			cmd := NewDeleteAutoscalerCommand()
+			cmd.Flags().Set("yes", "true")
+			t.SetCluster("cluster", nil)
+
+			runner := DeleteAutoscalerRunner()
+			err := runner(context.Background(), t.RosaRuntime, cmd, nil)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("Surfaces a Clusters Service error for a Hosted Control Plane cluster unchanged", func() {
+			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
+				c.State(cmv1.ClusterStateReady)
+				c.Hypershift(cmv1.NewHypershift().Enabled(true))
+			})
+
+			t.ApiServer.AppendHandlers(
+				RespondWithJSON(
+					http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
+			t.ApiServer.RouteToHandler(http.MethodDelete,
+				fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/autoscaler", cluster.ID()),
+				RespondWithJSON(http.StatusMethodNotAllowed, "{}"))
+
+			cmd := NewDeleteAutoscalerCommand()
+			cmd.Flags().Set("yes", "true")
+			t.SetCluster("cluster", nil)
+
+			runner := DeleteAutoscalerRunner()
+			err := runner(context.Background(), t.RosaRuntime, cmd, nil)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("failed to delete autoscaler configuration"))
 		})
 	})
 })

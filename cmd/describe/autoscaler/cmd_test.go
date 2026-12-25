@@ -5,6 +5,7 @@ package autoscaler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -13,8 +14,10 @@ import (
 	. "github.com/onsi/gomega"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	. "github.com/openshift-online/ocm-sdk-go/testing"
+	"github.com/spf13/cobra"
 
 	"github.com/openshift/rosa/pkg/output"
+	"github.com/openshift/rosa/pkg/rosa"
 	. "github.com/openshift/rosa/pkg/test"
 	"github.com/openshift/rosa/tests/utils/helper"
 )
@@ -156,6 +159,41 @@ var _ = Describe("rosa describe autoscaler", func() {
 
 			Expect(err).NotTo(HaveOccurred())
 
+		})
+
+		It("Includes Phase-2 HCP fields in JSON output", func() {
+			output.SetOutput("json")
+			Expect(output.HasFlag()).To(BeTrue())
+
+			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
+				c.State(cmv1.ClusterStateReady)
+				c.Hypershift(cmv1.NewHypershift().Enabled(true))
+			})
+
+			t.SetCluster(cluster.Name(), cluster)
+			t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
+
+			autoscaler := MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+				a.Expanders("Priority", "LeastWaste")
+				a.MaxFreeDifferenceRatio("0.1")
+				a.KubeClientQPS(200)
+				a.KubeClientBurst(300)
+			})
+			t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, FormatResource(autoscaler)))
+
+			stdout, _, err := RunWithOutputCaptureAndArgv(
+				func(r *rosa.Runtime, cmd *cobra.Command, argv []string) error {
+					return DescribeAutoscalerRunner()(context.Background(), r, cmd, argv)
+				}, t.RosaRuntime, nil, &[]string{})
+			Expect(err).NotTo(HaveOccurred())
+
+			var decoded map[string]interface{}
+			Expect(json.Unmarshal([]byte(stdout), &decoded)).To(Succeed())
+
+			Expect(decoded["expanders"]).To(Equal([]interface{}{"Priority", "LeastWaste"}))
+			Expect(decoded["max_free_difference_ratio"]).To(Equal("0.1"))
+			Expect(decoded["kube_client_qps"]).To(Equal(float64(200)))
+			Expect(decoded["kube_client_burst"]).To(Equal(float64(300)))
 		})
 
 		It("Prints the autoscaler in YAML", func() {

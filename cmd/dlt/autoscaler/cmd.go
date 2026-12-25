@@ -30,10 +30,14 @@ import (
 const (
 	use   = "autoscaler"
 	short = "Delete autoscaler for cluster"
-	long  = "Delete autoscaler configuration for a given cluster. " +
-		"Supported only on ROSA clusters with self-hosted Control Plane (Classic)"
-	example = `  # Delete the autoscaler config for cluster named "mycluster"
-  rosa delete autoscaler --cluster=mycluster`
+	long  = "Delete the autoscaler configuration for a cluster. On Classic clusters, this removes the " +
+		"autoscaler. On Hosted Control Plane (HCP) clusters, every cluster always has an autoscaler, so " +
+		"this resets it to its default values instead."
+	example = `  # Delete the autoscaler config for a Classic cluster named "mycluster"
+  rosa delete autoscaler --cluster=mycluster
+
+  # Reset the autoscaler to its default values for a Hosted Control Plane cluster named "myhcpcluster"
+  rosa delete autoscaler --cluster=myhcpcluster`
 )
 
 var aliases = []string{"cluster-autoscaler"}
@@ -63,22 +67,30 @@ func DeleteAutoscalerRunner() rosa.CommandRunner {
 			return err
 		}
 
-		if cluster.Hypershift().Enabled() {
-			return fmt.Errorf("hosted control plane clusters do not support cluster-autoscaler configuration")
-		}
+		isHostedCp := cluster.Hypershift().Enabled()
 
-		if !confirm.Confirm("delete cluster autoscaler") {
+		confirmPrompt := "delete cluster autoscaler"
+		if isHostedCp {
+			confirmPrompt = "reset the cluster autoscaler to its default values"
+		}
+		if !confirm.Confirm("%s", confirmPrompt) {
 			return nil
 		}
 
-		r.Reporter.Debugf("Deleting autoscaler for cluster '%s''", clusterKey)
+		r.Reporter.Debugf("Deleting autoscaler for cluster '%s'", clusterKey)
 
 		err = r.OCMClient.DeleteClusterAutoscaler(cluster.ID())
 		if err != nil {
 			return fmt.Errorf("failed to delete autoscaler configuration for cluster '%s': %s",
 				cluster.ID(), err)
 		}
-		r.Reporter.Infof("Successfully deleted autoscaler configuration for cluster '%s'", cluster.ID())
+
+		if isHostedCp {
+			r.Reporter.Infof("Successfully reset autoscaler configuration for cluster '%s' to default values",
+				cluster.ID())
+		} else {
+			r.Reporter.Infof("Successfully deleted autoscaler configuration for cluster '%s'", cluster.ID())
+		}
 		return nil
 	}
 }
