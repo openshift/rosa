@@ -195,8 +195,8 @@ github.com/onsi/ginkgo/v2 v2.40.1 h1:nrCRUsza79pS1jLQMXcwPNrJuRx6rmX0YD+wDdtaR8w
 github.com/onsi/ginkgo/v2 v2.40.1/go.mod h1:DT/+EFpB5qnMjbiNcNlC3JmV9eyevTF2S54dNGLOaAQ=
 github.com/onsi/gomega v1.47.3 h1:hYPIObUZlPhaLLx0JQ/pabQRleDpwFv3UDeoggO3AUU=
 github.com/onsi/gomega v1.47.3/go.mod h1:1AlNjg7LlWHAPZ1sb4dQZajlE80od5Z2gJzxToZVsxk=
-github.com/openshift-online/ocm-api-model/clientapi v0.0.475 h1:TLkUyoE/zBjZaHsuvK/dhi6I+xwGThmZGrVK/wOOgYI=
-github.com/openshift-online/ocm-api-model/clientapi v0.0.475/go.mod h1:fZwy5HY2URG9nrExvQeXrDU/08TGqZ16f8oymVEN5lo=
+github.com/openshift-online/ocm-api-model/clientapi v0.0.476 h1:CwXg/kvJuKnTkwoiDJYlVagX8TnLNMnl1qRdfpkSsI8=
+github.com/openshift-online/ocm-api-model/clientapi v0.0.476/go.mod h1:fZwy5HY2URG9nrExvQeXrDU/08TGqZ16f8oymVEN5lo=
 github.com/openshift-online/ocm-api-model/model v0.0.474 h1:y3QwG48nG9dgtu+Q6iu61zkCYfAIKc1kH5VZsoLogv4=
 github.com/openshift-online/ocm-api-model/model v0.0.474/go.mod h1:PQIoq6P8Vlb7goOdRMLK8nJY+B7HH0RTqYAa4kyidTE=
 github.com/openshift-online/ocm-common v0.0.51 h1:7nORwi7hv/Tg/Zl9tsLaPdKOhCD3CWh48iw6rzwFzx4=
