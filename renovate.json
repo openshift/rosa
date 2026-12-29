@@ -16,8 +16,12 @@
   "prHourlyLimit": 0,
   "dependencyDashboard": true,
   "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "enabled": false
+    "enabled": true,
+    "groupName": "security fixes",
+    "groupSlug": "security-fixes",
+    "prConcurrentLimit": 5
   },
   "labels": [
     "ok-to-test"
