@@ -2,7 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":gitSignOff"
+    ":gitSignOff",
+    "security:gomodIndirectSecurityUpdates"
   ],
   "enabledManagers": [
     "custom.regex",
@@ -16,9 +17,6 @@
   "prHourlyLimit": 0,
   "dependencyDashboard": true,
   "minimumReleaseAge": "3 days",
-  "vulnerabilityAlerts": {
-    "enabled": false
-  },
   "labels": [
     "ok-to-test"
   ],
@@ -41,18 +39,7 @@
     "constraints": {
       "go": "1.27.0"
     },
-    "postUpdateOptions": ["gomodUpdateImportPaths"],
-    "packageRules": [
-      {
-        "matchManagers": [
-          "gomod"
-        ],
-        "matchDepTypes": [
-          "indirect"
-        ],
-        "enabled": false
-      }
-    ]
+    "postUpdateOptions": ["gomodUpdateImportPaths"]
   },
   "customManagers": [
     {
