@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Masterminds/semver"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	//nolint:staticcheck
 	. "github.com/onsi/ginkgo/v2"
@@ -786,6 +787,14 @@ var _ = Describe("Cluster Upgrade testing",
 					}
 
 					By("Check operator role version")
+					// The operator policies only have to be compatible with the upgrade target, not
+					// pinned to it: where setup pre-creates the operator roles by prefix, `rosa
+					// create operator-roles` takes no version and tags their policies with the
+					// channel group's latest policy version, which `rosa upgrade roles` then
+					// correctly leaves alone as already up to date.
+					expectedPolicySemVer, err := semver.NewVersion(expectedPolicyVersion)
+					Expect(err).ToNot(HaveOccurred(),
+						"upgrade target %q is not a valid version", expectedPolicyVersion)
 					for _, opArn := range operatorRoles {
 						parse, err := arn.Parse(opArn)
 						Expect(err).To(BeNil())
@@ -798,7 +807,13 @@ var _ = Describe("Cluster Upgrade testing",
 						Expect(err).To(BeNil())
 						for _, tag := range policy.Tags {
 							if *tag.Key == versionTagName {
-								Expect(*tag.Value).To(Equal(expectedPolicyVersion))
+								tagSemVer, err := semver.NewVersion(*tag.Value)
+								Expect(err).ToNot(HaveOccurred(),
+									"operator policy %q has an unparsable %q tag %q",
+									policyArn, versionTagName, *tag.Value)
+								Expect(tagSemVer.Compare(expectedPolicySemVer)).To(BeNumerically(">=", 0),
+									"operator policy %q has %q tag %q, older than the upgrade target minor %q",
+									policyArn, versionTagName, *tag.Value, expectedPolicyVersion)
 							}
 						}
 					}
