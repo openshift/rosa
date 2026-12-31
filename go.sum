@@ -191,8 +191,8 @@ github.com/mtibben/percent v0.2.1/go.mod h1:KG9uO+SZkUp+VkRHsCdYQV3XSZrrSpR3O9ib
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/onsi/ginkgo/v2 v2.40.5 h1:TkY2zqwwSH/QvpeipVNzbtQJrtzGDwCj6Jdu41g020k=
-github.com/onsi/ginkgo/v2 v2.40.5/go.mod h1:iPDVU2gqT8djuVgG+GquGEsTAuF9ox3MfmsnDGq5gGI=
+github.com/onsi/ginkgo/v2 v2.41.0 h1:yGlzbOLmZEn9M3lxWpwQOkZnji4O/6Qldo8NrCrpmi8=
+github.com/onsi/ginkgo/v2 v2.41.0/go.mod h1:iPDVU2gqT8djuVgG+GquGEsTAuF9ox3MfmsnDGq5gGI=
 github.com/onsi/gomega v1.47.6 h1:UjRBdnP1Fm4Ll6MYIfCSCiCIrtmccLaXOsIJefk/8gU=
 github.com/onsi/gomega v1.47.6/go.mod h1:1AlNjg7LlWHAPZ1sb4dQZajlE80od5Z2gJzxToZVsxk=
 github.com/openshift-online/ocm-api-model/clientapi v0.0.476 h1:CwXg/kvJuKnTkwoiDJYlVagX8TnLNMnl1qRdfpkSsI8=
