@@ -1,0 +1,4 @@
+- name: channel
+- name: cluster
+- name: output
+- name: target-version
