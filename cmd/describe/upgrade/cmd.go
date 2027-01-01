@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	"github.com/spf13/cobra"
@@ -27,6 +28,7 @@ import (
 	"github.com/openshift/rosa/pkg/interactive/confirm"
 	"github.com/openshift/rosa/pkg/machinepool"
 	"github.com/openshift/rosa/pkg/ocm"
+	ocmOutput "github.com/openshift/rosa/pkg/ocm/output"
 	"github.com/openshift/rosa/pkg/rosa"
 )
 
@@ -94,35 +96,104 @@ func runWithRuntime(r *rosa.Runtime) error {
 
 func describeHypershiftUpgrades(r *rosa.Runtime, clusterID string, nodePoolID string) error {
 	clusterKey := r.GetClusterKey()
-	if args.nodePool == "" {
-		upgrades, err := r.OCMClient.GetControlPlaneUpgradePolicies(clusterID)
-		if err != nil {
-			return fmt.Errorf("Failed to get upgrades for cluster '%s': %v", clusterKey, err)
-		}
-		if len(upgrades) < 1 {
-			r.Reporter.Infof("No scheduled upgrades for cluster '%s'", clusterKey)
-			return nil
-		}
 
-		for _, upgrade := range upgrades {
-			fmt.Print(formatHypershiftUpgrade(upgrade))
-		}
-	} else {
+	if nodePoolID != "" {
 		_, upgrades, err := r.OCMClient.GetHypershiftNodePoolUpgrades(clusterID, clusterKey, nodePoolID)
 		if err != nil {
-			return fmt.Errorf("Failed to get upgrades for machine pool '%s' in cluster '%s': %v", nodePoolID,
-				clusterKey, err)
+			return fmt.Errorf("Failed to get upgrades for machine pool '%s' in cluster '%s': %v",
+				nodePoolID, clusterKey, err)
 		}
-		if upgrades == nil || len(upgrades) < 1 {
+		if len(upgrades) == 0 {
 			r.Reporter.Infof("No scheduled upgrades for machine pool '%s' in cluster '%s'", nodePoolID, clusterKey)
 			return nil
 		}
-
 		for _, upgrade := range upgrades {
 			fmt.Print(formatHypershiftUpgrade(upgrade))
 		}
+		return nil
 	}
+
+	// Aggregate view: control plane + all node pools
+	cpUpgrades, err := r.OCMClient.GetControlPlaneUpgradePolicies(clusterID)
+	if err != nil {
+		return fmt.Errorf("Failed to get upgrades for cluster '%s': %v", clusterKey, err)
+	}
+
+	nodePools, err := r.OCMClient.GetNodePools(clusterID)
+	if err != nil {
+		return fmt.Errorf("Failed to get node pools for cluster '%s': %v", clusterKey, err)
+	}
+
+	type npEntry struct {
+		pool     *cmv1.NodePool
+		upgrades []*cmv1.NodePoolUpgradePolicy
+	}
+
+	npEntries := make([]npEntry, 0, len(nodePools))
+	for _, np := range nodePools {
+		_, npUpgrades, err := r.OCMClient.GetHypershiftNodePoolUpgrades(clusterID, clusterKey, np.ID())
+		if err != nil {
+			return fmt.Errorf("Failed to get upgrades for node pool '%s': %v", np.ID(), err)
+		}
+		npEntries = append(npEntries, npEntry{pool: np, upgrades: npUpgrades})
+	}
+
+	hasAnyUpgrade := len(cpUpgrades) > 0
+	if !hasAnyUpgrade {
+		for _, e := range npEntries {
+			if len(e.upgrades) > 0 {
+				hasAnyUpgrade = true
+				break
+			}
+		}
+	}
+
+	if !hasAnyUpgrade {
+		r.Reporter.Infof("No scheduled upgrades for cluster '%s'", clusterKey)
+		r.Reporter.Infof("If an upgrade was recently triggered, it may still be propagating. " +
+			"Check back in a few minutes.")
+		return nil
+	}
+
+	if len(cpUpgrades) > 0 {
+		fmt.Println("Control Plane:")
+		for _, upgrade := range cpUpgrades {
+			fmt.Print(formatHypershiftUpgrade(upgrade))
+		}
+	}
+
+	for _, e := range npEntries {
+		if len(e.upgrades) == 0 {
+			continue
+		}
+		fmt.Printf("\nNode Pool: %s\n", e.pool.ID())
+		for _, upgrade := range e.upgrades {
+			fmt.Print(formatNodePoolUpgradeEntry(upgrade, e.pool))
+		}
+	}
+
 	return nil
+}
+
+// formatNodePoolUpgradeEntry extends formatHypershiftUpgrade with per-NodePool fields:
+// management upgrade strategy (type, max surge, max unavailable) and node drain grace period.
+func formatNodePoolUpgradeEntry(upgrade ocm.HypershiftUpgrader, nodePool *cmv1.NodePool) string {
+	base := formatHypershiftUpgrade(upgrade)
+	extra := make([]string, 0, 2)
+
+	if mgmt := nodePool.ManagementUpgrade(); mgmt != nil {
+		extra = append(extra, fmt.Sprintf("%-35s%s\n", "Management Upgrade:",
+			ocmOutput.PrintNodePoolManagementUpgrade(mgmt)))
+	}
+	if drain := nodePool.NodeDrainGracePeriod(); drain != nil && drain.Value() != 0 {
+		extra = append(extra, fmt.Sprintf("%-35s%s\n", "Node Drain Grace Period:",
+			ocmOutput.PrintNodeDrainGracePeriod(drain)))
+	}
+
+	if len(extra) == 0 {
+		return base
+	}
+	return base + strings.Join(extra, "")
 }
 
 // formatHypershiftUpgrade is a generic printer for Hypershift Upgrades types
@@ -142,6 +213,11 @@ func formatHypershiftUpgrade(upgrade ocm.HypershiftUpgrader) string {
 		"Next Run:", upgrade.NextRun().Format("2006-01-02 15:04 MST"),
 		"Upgrade State:", upgrade.State().Value(),
 		"State Message:", upgrade.State().Description()))
+
+	if elapsed := time.Since(upgrade.NextRun()); elapsed > time.Minute {
+		builder = append(builder, fmt.Sprintf("%-35s%s\n", "Elapsed Since Next Run:", formatDuration(elapsed)))
+	}
+
 	if upgrade.Schedule() != "" {
 		builder = append(builder, fmt.Sprintf(`
 %-35s%s
@@ -202,4 +278,22 @@ func describeClassicUpgrades(r *rosa.Runtime, clusterID string) error {
 		fmt.Print(formatClassicUpgrade(upgrade, upgradeState))
 	}
 	return nil
+}
+
+// formatDuration renders a duration as a human-readable string (e.g. "2h 5m", "14m 30s").
+func formatDuration(d time.Duration) string {
+	d = d.Round(time.Second)
+	h := d / time.Hour
+	d -= h * time.Hour
+	m := d / time.Minute
+	d -= m * time.Minute
+	s := d / time.Second
+
+	if h > 0 {
+		return fmt.Sprintf("%dh %dm", h, m)
+	}
+	if m > 0 {
+		return fmt.Sprintf("%dm %ds", m, s)
+	}
+	return fmt.Sprintf("%ds", s)
 }

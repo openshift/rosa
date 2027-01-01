@@ -146,6 +146,49 @@ Version:                           4.12.25
 			err := describeHypershiftUpgrades(testRuntime.RosaRuntime, clusterID, nodePoolID)
 			Expect(err).ToNot(BeNil())
 		})
+		It("Aggregate view: CP upgrade and NP upgrades shown without --machinepool", func() {
+			args.nodePool = ""
+			cpPolicy, err := cmv1.NewControlPlaneUpgradePolicy().
+				ID("cp-policy-1").
+				ScheduleType(cmv1.ScheduleTypeManual).
+				UpgradeType(cmv1.UpgradeTypeControlPlane).
+				Version("4.12.25").
+				State(cmv1.NewUpgradePolicyState().Value(cmv1.UpgradePolicyStateValueScheduled)).
+				NextRun(time.Date(2023, 6, 2, 12, 30, 0, 0, time.UTC)).
+				Build()
+			Expect(err).To(BeNil())
+			cpPolicies := []*cmv1.ControlPlaneUpgradePolicy{cpPolicy}
+
+			// Control plane upgrade policies
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
+				test.FormatControlPlaneUpgradePolicyList(cpPolicies)))
+			// Node pools list
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
+				test.FormatNodePoolList([]*cmv1.NodePool{nodePool})))
+			// GetHypershiftNodePoolUpgrades calls GetNodePool then getNodePoolUpgradePolicies
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, test.FormatResource(nodePool)))
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
+				test.FormatNodePoolUpgradePolicyList(upgradePolicies)))
+
+			err = describeHypershiftUpgrades(testRuntime.RosaRuntime, clusterID, "")
+			Expect(err).To(BeNil())
+		})
+		It("Aggregate view: no upgrades shows propagation hint", func() {
+			args.nodePool = ""
+			// No CP upgrades
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
+				test.FormatControlPlaneUpgradePolicyList([]*cmv1.ControlPlaneUpgradePolicy{})))
+			// Node pools list
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
+				test.FormatNodePoolList([]*cmv1.NodePool{nodePool})))
+			// No NP upgrades
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, test.FormatResource(nodePool)))
+			testRuntime.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK,
+				test.FormatNodePoolUpgradePolicyList([]*cmv1.NodePoolUpgradePolicy{})))
+
+			err := describeHypershiftUpgrades(testRuntime.RosaRuntime, clusterID, "")
+			Expect(err).To(BeNil())
+		})
 	})
 })
 
