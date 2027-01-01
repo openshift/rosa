@@ -20,6 +20,10 @@
 - name: scale-down-delay-after-add
 - name: scale-down-delay-after-delete
 - name: scale-down-delay-after-failure
+- name: expanders
+- name: max-free-difference-ratio
+- name: kube-client-qps
+- name: kube-client-burst
 - name: profile
 - name: region
 - name: "yes"

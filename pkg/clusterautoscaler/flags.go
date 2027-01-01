@@ -43,6 +43,32 @@ const (
 	classicOnlyHelpMsg = "Only supported for self-hosted (Classic) control plane clusters."
 )
 
+// HostedCpPhase1FlagNames returns the flag names already supported when editing a Hosted Control Plane
+// cluster's autoscaler before Phase-2 (ROSA-129).
+func HostedCpPhase1FlagNames() []string {
+	return []string{maxNodesTotalFlag, podPriorityThresholdFlag, maxPodGracePeriodFlag, maxNodeProvisionTimeFlag}
+}
+
+// HostedCpPhase2ScaleDownFlagNames returns the Classic flag names Phase-2 (ROSA-88) newly supports for
+// Hosted Control Plane autoscaler edits: the scale-down block and balancing-ignored-labels.
+func HostedCpPhase2ScaleDownFlagNames() []string {
+	return []string{
+		scaleDownEnabledFlag, scaleDownUnneededTimeFlag, scaleDownUtilizationThresholdFlag,
+		scaleDownDelayAfterAddFlag, scaleDownDelayAfterDeleteFlag, scaleDownDelayAfterFailureFlag,
+		balancingIgnoredLabelsFlag,
+	}
+}
+
+// HostedCpUnsupportedFlagNames returns the Classic-only flag names that remain rejected for Hosted
+// Control Plane clusters after Phase-2: the OCPSTRAT-3600 / OCP 5.1 set, out of scope for ROSA-88 (see
+// the follow-up ROSA-1214).
+func HostedCpUnsupportedFlagNames() []string {
+	return []string{
+		balanceSimilarNodeGroupsFlag, skipNodesWithLocalStorageFlag, ignoreDaemonsetsUtilizationFlag,
+		minCoresFlag, maxCoresFlag, minMemoryFlag, maxMemoryFlag, gpuLimitFlag, logVerbosityFlag,
+	}
+}
+
 type AutoscalerArgs struct {
 	BalanceSimilarNodeGroups    bool
 	SkipNodesWithLocalStorage   bool

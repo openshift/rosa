@@ -62,15 +62,6 @@ type ScaleDownConfig struct {
 	DelayAfterFailure    string
 }
 
-func BuildClusterAutoscalerHostedCp(config *AutoscalerConfig) *cmv1.ClusterAutoscalerBuilder {
-	return cmv1.NewClusterAutoscaler().
-		MaxPodGracePeriod(config.MaxPodGracePeriod).
-		PodPriorityThreshold(config.PodPriorityThreshold).
-		MaxNodeProvisionTime(config.MaxNodeProvisionTime).
-		ResourceLimits(cmv1.NewAutoscalerResourceLimits().
-			MaxNodesTotal(config.ResourceLimits.MaxNodesTotal))
-}
-
 func BuildClusterAutoscaler(config *AutoscalerConfig) *cmv1.ClusterAutoscalerBuilder {
 	if config == nil {
 		return nil
@@ -143,21 +134,30 @@ func (c *Client) CreateClusterAutoscaler(clusterId string, config *AutoscalerCon
 	return response.Body(), nil
 }
 
-func (c *Client) UpdateClusterAutoscaler(clusterId string, isHostedCp bool,
+// UpdateClusterAutoscaler sends a dense request built from every field in config, for Classic clusters.
+// HCP clusters use UpdateHostedCpClusterAutoscalerRequest instead, with a sparse, caller-built object.
+func (c *Client) UpdateClusterAutoscaler(clusterId string,
 	config *AutoscalerConfig) (*cmv1.ClusterAutoscaler, error) {
 
-	var object *cmv1.ClusterAutoscaler
-	var err error
-
-	if isHostedCp {
-		object, err = BuildClusterAutoscalerHostedCp(config).Build()
-	} else {
-		object, err = BuildClusterAutoscaler(config).Build()
-	}
-
+	object, err := BuildClusterAutoscaler(config).Build()
 	if err != nil {
 		return nil, err
 	}
+
+	response, err := c.ocm.ClustersMgmt().V1().Clusters().Cluster(clusterId).Autoscaler().Update().Body(object).Send()
+	if err != nil {
+		return nil, handleErr(response.Error(), err)
+	}
+	return response.Body(), nil
+}
+
+// UpdateHostedCpClusterAutoscalerRequest sends an already-built autoscaler object for a Hosted Control
+// Plane cluster. Unlike UpdateClusterAutoscaler, it does not build the object itself: the caller builds
+// a sparse *cmv1.ClusterAutoscaler containing only the fields it intends to change (see
+// internal/cli/clusterautoscaler), and Clusters Service keeps the current value of every field the
+// object omits.
+func (c *Client) UpdateHostedCpClusterAutoscalerRequest(clusterId string,
+	object *cmv1.ClusterAutoscaler) (*cmv1.ClusterAutoscaler, error) {
 
 	response, err := c.ocm.ClustersMgmt().V1().Clusters().Cluster(clusterId).Autoscaler().Update().Body(object).Send()
 	if err != nil {

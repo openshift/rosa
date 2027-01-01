@@ -13,7 +13,9 @@ import (
 	. "github.com/onsi/gomega/ghttp"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	. "github.com/openshift-online/ocm-sdk-go/testing"
+	"github.com/spf13/cobra"
 
+	hcpautoscaler "github.com/openshift/rosa/internal/cli/clusterautoscaler"
 	"github.com/openshift/rosa/pkg/clusterautoscaler"
 	"github.com/openshift/rosa/pkg/output"
 	"github.com/openshift/rosa/pkg/test"
@@ -54,7 +56,7 @@ var _ = Describe("edit autoscaler", func() {
 			t.ApiServer.AppendHandlers(RespondWithJSON(http.StatusOK, FormatClusterList(make([]*cmv1.Cluster, 0))))
 			t.SetCluster("cluster", nil)
 
-			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{})
+			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{}, &hcpautoscaler.HostedCpAutoscalerArgs{})
 			err := runner(context.Background(), t.RosaRuntime, nil, nil)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(
@@ -71,7 +73,7 @@ var _ = Describe("edit autoscaler", func() {
 					http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
 			t.SetCluster("cluster", nil)
 
-			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{})
+			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{}, &hcpautoscaler.HostedCpAutoscalerArgs{})
 			err := runner(context.Background(), t.RosaRuntime, nil, nil)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(
@@ -88,10 +90,12 @@ var _ = Describe("edit autoscaler", func() {
 					http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
 			t.ApiServer.AppendHandlers(
 				RespondWithJSON(http.StatusNotFound, "{}"))
+
+			cmd := NewEditAutoscalerCommand()
 			t.SetCluster("cluster", nil)
 
-			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{})
-			err := runner(context.Background(), t.RosaRuntime, nil, nil)
+			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{}, &hcpautoscaler.HostedCpAutoscalerArgs{})
+			err := runner(context.Background(), t.RosaRuntime, cmd, nil)
 
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(
@@ -163,7 +167,7 @@ var _ = Describe("edit autoscaler", func() {
 			args.ScaleDown.UtilizationThreshold = 0.5
 			args.LogVerbosity = 1
 			args.ResourceLimits.MaxNodesTotal = 20
-			runner := EditAutoscalerRunner(args)
+			runner := EditAutoscalerRunner(args, &hcpautoscaler.HostedCpAutoscalerArgs{})
 			cmd := NewEditAutoscalerCommand()
 			cmd.Flags().Set("log-verbosity", "1")
 			cmd.Flags().Set("max-nodes-total", "20")
@@ -174,45 +178,129 @@ var _ = Describe("edit autoscaler", func() {
 
 		It("Unsupported flags are blocked when using Hosted CP cluster for autoscaler", func() {
 			cmd := NewEditAutoscalerCommand()
-
 			cmd.Flags().Set("balance-similar-node-groups", "true")
-			cmd.Flag("balance-similar-node-groups").Changed = true
 
-			ok, err := clusterautoscaler.ValidateAutoscalerFlagsForHostedCp("", cmd)
-			Expect(ok).To(BeFalse())
+			err := hcpautoscaler.ValidateHostedCpAutoscalerFlags(cmd)
 			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(Equal(fmt.Sprintf(clusterautoscaler.HcpError, "balance-similar-node-groups",
-				"max-nodes-total", "max-pod-grace-period", "max-node-provision-time",
-				"pod-priority-threshold")))
+			Expect(err.Error()).To(ContainSubstring("balance-similar-node-groups"))
 
 			cmd = NewEditAutoscalerCommand()
+			cmd.Flags().Set("max-cores", "10")
 
-			cmd.Flags().Set("max-cores", "true")
-			cmd.Flag("max-cores").Changed = true
-
-			ok, err = clusterautoscaler.ValidateAutoscalerFlagsForHostedCp("", cmd)
-			Expect(ok).To(BeFalse())
+			err = hcpautoscaler.ValidateHostedCpAutoscalerFlags(cmd)
 			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(Equal(fmt.Sprintf(clusterautoscaler.HcpError, "max-cores",
-				"max-nodes-total", "max-pod-grace-period", "max-node-provision-time",
-				"pod-priority-threshold")))
+			Expect(err.Error()).To(ContainSubstring("max-cores"))
 		})
 
-		It("Supported flags work for Hosted CP cluster autoscaler", func() {
+		It("Supported Phase-1 and Phase-2 flags work for Hosted CP cluster autoscaler", func() {
 			cmd := NewEditAutoscalerCommand()
-
 			cmd.Flags().Set("max-nodes-total", "10")
-			cmd.Flag("max-nodes-total").Changed = true
 			cmd.Flags().Set("max-pod-grace-period", "800")
-			cmd.Flag("max-pod-grace-period").Changed = true
 			cmd.Flags().Set("max-node-provision-time", "10s")
-			cmd.Flag("max-node-provision-time").Changed = true
 			cmd.Flags().Set("pod-priority-threshold", "-8")
-			cmd.Flag("pod-priority-threshold").Changed = true
 
-			ok, err := clusterautoscaler.ValidateAutoscalerFlagsForHostedCp("", cmd)
-			Expect(ok).To(BeTrue())
-			Expect(err).ToNot(HaveOccurred())
+			Expect(hcpautoscaler.ValidateHostedCpAutoscalerFlags(cmd)).To(Succeed())
+
+			cmd = NewEditAutoscalerCommand()
+			cmd.Flags().Set("scale-down-enabled", "false")
+			Expect(hcpautoscaler.ValidateHostedCpAutoscalerFlags(cmd)).To(Succeed())
+
+			cmd = NewEditAutoscalerCommand()
+			cmd.Flags().Set("kube-client-burst", "300")
+			Expect(hcpautoscaler.ValidateHostedCpAutoscalerFlags(cmd)).To(Succeed())
 		})
+
+		It("Rejects HCP-only flags on a Classic cluster", func() {
+			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
+				c.State(cmv1.ClusterStateReady)
+			})
+			autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {})
+
+			t.ApiServer.AppendHandlers(
+				RespondWithJSON(http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
+			t.ApiServer.RouteToHandler(http.MethodGet,
+				fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/autoscaler", cluster.ID()),
+				RespondWithJSON(http.StatusOK, FormatResource(autoscaler)))
+
+			cmd := NewEditAutoscalerCommand()
+			cmd.Flags().Set("expanders", "Priority")
+			t.SetCluster("cluster", nil)
+
+			runner := EditAutoscalerRunner(&clusterautoscaler.AutoscalerArgs{}, &hcpautoscaler.HostedCpAutoscalerArgs{})
+			err := runner(context.Background(), t.RosaRuntime, cmd, nil)
+
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("expanders"))
+			Expect(err.Error()).To(ContainSubstring("Hosted Control Plane"))
+		})
+
+		It("Sends a sparse request for a Hosted Control Plane cluster", func() {
+			cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
+				c.State(cmv1.ClusterStateReady)
+				c.Hypershift(cmv1.NewHypershift().Enabled(true))
+			})
+
+			autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+				a.MaxPodGracePeriod(600)
+
+				sd := &cmv1.AutoscalerScaleDownConfigBuilder{}
+				sd.Enabled(true)
+				sd.UnneededTime("10m")
+				a.ScaleDown(sd)
+			})
+
+			t.ApiServer.AppendHandlers(
+				RespondWithJSON(http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
+			// No GET handler: the HCP edit path never fetches the current autoscaler, it only sends
+			// the fields the user changed.
+			t.ApiServer.RouteToHandler(http.MethodPatch,
+				fmt.Sprintf("/api/clusters_mgmt/v1/clusters/%s/autoscaler", cluster.ID()),
+				CombineHandlers(
+					RespondWithJSON(http.StatusOK, FormatResource(autoscaler)),
+					VerifyJQ(`.scale_down.enabled`, false),
+					// A sparse request for --scale-down-enabled=false must carry no other scale_down
+					// field, and must not touch any field outside scale_down.
+					VerifyJQ(`.scale_down.unneeded_time`, nil),
+					VerifyJQ(`.max_pod_grace_period`, nil),
+				))
+
+			// Register flags the same way NewEditAutoscalerCommand does, so the args this test sets via
+			// --scale-down-enabled=false are the exact same struct BuildHostedCpAutoscalerRequest reads
+			// from, not a disconnected stand-in that only coincidentally matches the zero value.
+			cmd := &cobra.Command{}
+			args := clusterautoscaler.AddClusterAutoscalerFlags(cmd, argsPrefix)
+			hostedCpArgs := hcpautoscaler.AddHostedCpAutoscalerFlags(cmd)
+			cmd.Flags().Set("scale-down-enabled", "false")
+			t.SetCluster("cluster", nil)
+
+			runner := EditAutoscalerRunner(args, hostedCpArgs)
+			err := runner(context.Background(), t.RosaRuntime, cmd, nil)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("Rejects a malformed Phase-1 field for a Hosted Control Plane cluster without calling the API",
+			func() {
+				cluster := MockCluster(func(c *cmv1.ClusterBuilder) {
+					c.State(cmv1.ClusterStateReady)
+					c.Hypershift(cmv1.NewHypershift().Enabled(true))
+				})
+
+				t.ApiServer.AppendHandlers(
+					RespondWithJSON(http.StatusOK, FormatClusterList([]*cmv1.Cluster{cluster})))
+				// No GET or PATCH handler is registered: a request reaching the API at all, for any
+				// reason, fails this test.
+
+				cmd := &cobra.Command{}
+				args := clusterautoscaler.AddClusterAutoscalerFlags(cmd, argsPrefix)
+				hostedCpArgs := hcpautoscaler.AddHostedCpAutoscalerFlags(cmd)
+				cmd.Flags().Set("max-node-provision-time", "16")
+				t.SetCluster("cluster", nil)
+
+				runner := EditAutoscalerRunner(args, hostedCpArgs)
+				err := runner(context.Background(), t.RosaRuntime, cmd, nil)
+
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("missing unit in duration"))
+			})
 	})
 })

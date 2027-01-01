@@ -141,3 +141,157 @@ var _ = Describe("Print Autoscaler", func() {
 		Expect(mandatoryFieldOutput).To(Equal(out))
 	})
 })
+
+var hostedCpPhase1OnlyOutput = `
+Maximum Node Provision Time:               15m
+Maximum Pod Grace Period:                  600
+Pod Priority Threshold:                    -10
+Resource Limits:
+ - Maximum Nodes:                          100
+`
+
+var hostedCpAllValuesOutput = `
+Maximum Node Provision Time:               15m
+Maximum Pod Grace Period:                  600
+Pod Priority Threshold:                    -10
+Resource Limits:
+ - Maximum Nodes:                          100
+Scale Down:
+ - Enabled:                                Yes
+ - Node Unneeded Time:                     10m
+ - Node Utilization Threshold:             0.5
+ - Delay After Node Added:                 10m
+ - Delay After Node Deleted:               0s
+ - Delay After Node Deletion Failure:      3m
+Labels Ignored For Node Balancing:         custom.label/zone
+Expanders:                                 Priority, LeastWaste
+Max Free Difference Ratio:                 0.1
+Kube Client QPS:                           200
+Kube Client Burst:                         300
+`
+
+var hostedCpScaleDownDisabledOutput = `
+Maximum Node Provision Time:               15m
+Maximum Pod Grace Period:                  600
+Pod Priority Threshold:                    -10
+Resource Limits:
+ - Maximum Nodes:                          100
+Scale Down:
+ - Enabled:                                No
+`
+
+var hostedCpZeroQPSOutput = `
+Maximum Node Provision Time:               15m
+Maximum Pod Grace Period:                  600
+Pod Priority Threshold:                    -10
+Resource Limits:
+ - Maximum Nodes:                          100
+Kube Client QPS:                           0
+`
+
+var _ = Describe("Print Hypershift Autoscaler", func() {
+
+	It("Prints only Phase-1 fields when no Phase-2 value has been returned", func() {
+		autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+			a.MaxNodeProvisionTime("15m")
+			a.MaxPodGracePeriod(600)
+			a.PodPriorityThreshold(-10)
+
+			rl := &cmv1.AutoscalerResourceLimitsBuilder{}
+			rl.MaxNodesTotal(100)
+			a.ResourceLimits(rl)
+		})
+
+		out := PrintHypershiftAutoscaler(autoscaler)
+		Expect(out).To(Equal(hostedCpPhase1OnlyOutput))
+	})
+
+	It("Prints every Phase-2 field when all are set", func() {
+		autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+			a.MaxNodeProvisionTime("15m")
+			a.MaxPodGracePeriod(600)
+			a.PodPriorityThreshold(-10)
+
+			rl := &cmv1.AutoscalerResourceLimitsBuilder{}
+			rl.MaxNodesTotal(100)
+			a.ResourceLimits(rl)
+
+			sd := &cmv1.AutoscalerScaleDownConfigBuilder{}
+			sd.Enabled(true)
+			sd.UnneededTime("10m")
+			sd.UtilizationThreshold("0.5")
+			sd.DelayAfterAdd("10m")
+			sd.DelayAfterDelete("0s")
+			sd.DelayAfterFailure("3m")
+			a.ScaleDown(sd)
+
+			a.BalancingIgnoredLabels("custom.label/zone")
+			a.Expanders("Priority", "LeastWaste")
+			a.MaxFreeDifferenceRatio("0.1")
+			a.KubeClientQPS(200)
+			a.KubeClientBurst(300)
+		})
+
+		out := PrintHypershiftAutoscaler(autoscaler)
+		Expect(out).To(Equal(hostedCpAllValuesOutput))
+	})
+
+	It("Shows only Enabled: No when scale-down is disabled", func() {
+		autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+			a.MaxNodeProvisionTime("15m")
+			a.MaxPodGracePeriod(600)
+			a.PodPriorityThreshold(-10)
+
+			rl := &cmv1.AutoscalerResourceLimitsBuilder{}
+			rl.MaxNodesTotal(100)
+			a.ResourceLimits(rl)
+
+			sd := &cmv1.AutoscalerScaleDownConfigBuilder{}
+			sd.Enabled(false)
+			a.ScaleDown(sd)
+		})
+
+		out := PrintHypershiftAutoscaler(autoscaler)
+		Expect(out).To(Equal(hostedCpScaleDownDisabledOutput))
+	})
+
+	It("Omits the Enabled row when scale_down is present but enabled is absent", func() {
+		autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+			a.MaxNodeProvisionTime("15m")
+			a.MaxPodGracePeriod(600)
+			a.PodPriorityThreshold(-10)
+
+			rl := &cmv1.AutoscalerResourceLimitsBuilder{}
+			rl.MaxNodesTotal(100)
+			a.ResourceLimits(rl)
+
+			// The OCM schema marks no AutoscalerScaleDownConfig field as required, so a response can
+			// carry unneeded_time without enabled. Printing "No" here would misreport an absent value
+			// as explicitly disabled.
+			sd := &cmv1.AutoscalerScaleDownConfigBuilder{}
+			sd.UnneededTime("10m")
+			a.ScaleDown(sd)
+		})
+
+		out := PrintHypershiftAutoscaler(autoscaler)
+		Expect(out).NotTo(ContainSubstring("Enabled:"))
+		Expect(out).To(ContainSubstring("Node Unneeded Time:"))
+	})
+
+	It("Prints kube_client_qps 0 as a configured value, not an absent one", func() {
+		autoscaler := test.MockAutoscaler(func(a *cmv1.ClusterAutoscalerBuilder) {
+			a.MaxNodeProvisionTime("15m")
+			a.MaxPodGracePeriod(600)
+			a.PodPriorityThreshold(-10)
+
+			rl := &cmv1.AutoscalerResourceLimitsBuilder{}
+			rl.MaxNodesTotal(100)
+			a.ResourceLimits(rl)
+
+			a.KubeClientQPS(0)
+		})
+
+		out := PrintHypershiftAutoscaler(autoscaler)
+		Expect(out).To(Equal(hostedCpZeroQPSOutput))
+	})
+})
